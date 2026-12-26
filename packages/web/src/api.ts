@@ -67,6 +67,8 @@ const ERROR_TEXT: Record<string, string> = {
   total_stock_cannot_be_reduced: '总库存不足，无法核减',
   available_stock_must_be_between_zero_and_total_stock: '可用库存需在 0 与总库存之间',
   category_not_found: '分类不存在或已停用',
+  category_is_disabled: '所属分类已停用，请先启用分类',
+  parent_category_is_disabled: '父分类已停用，请先启用父分类',
   category_has_active_items_or_children: '该分类下仍有启用器材或子分类，请先停用它们',
   category_name_already_exists_under_parent: '同一父分类下名称已存在',
   category_id_is_required: '请选择分类',

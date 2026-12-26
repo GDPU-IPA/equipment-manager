@@ -122,6 +122,20 @@ router.patch('/:id/status', requireAdmin, async (req: Request, res: Response) =>
     res.status(400).json({ code: 400, msg: 'status_must_be_0_or_1', data: null });
     return;
   }
+  if (status === 1) {
+    const current = await prisma.itemCategory.findUnique({
+      where: { id },
+      select: { parent_id: true },
+    });
+    if (!current) {
+      res.status(404).json({ code: 404, msg: 'category_not_found', data: null });
+      return;
+    }
+    if (current.parent_id !== 0 && !(await validateParent(current.parent_id, id))) {
+      res.status(409).json({ code: 409, msg: 'parent_category_is_disabled', data: null });
+      return;
+    }
+  }
   if (status === 0) {
     const [activeItems, activeChildren] = await Promise.all([
       prisma.item.count({ where: { category_id: id, status: 1 } }),
