@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Tickets } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse } from '../api'
@@ -7,6 +8,7 @@ import { currentUser } from '../session'
 
 interface OrderSummary {
   id: number
+  user_id: number
   status: number
   submit_at: string
   confirm_at: string | null
@@ -88,7 +90,11 @@ const SCOPES: Array<{ key: Scope; label: string }> = [
 ]
 const QUICK_DUES = [1, 3, 7, 14]
 
+const route = useRoute()
+const router = useRouter()
 const isAdmin = computed(() => currentUser.value?.role === 'admin')
+const mineMode = computed(() => isAdmin.value && route.query.mine === '1')
+const canManage = computed(() => isAdmin.value && !mineMode.value)
 const scope = ref<Scope>('all')
 const scopeChosen = ref(false)
 const counts = ref<OrderCounts>({ all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0 })
@@ -179,6 +185,7 @@ async function loadOrders(silent = false) {
         page: page.value,
         pageSize: pageSize.value,
         scope: scopeChosen.value ? scope.value : undefined,
+        mine: mineMode.value ? '1' : undefined,
       },
     })
     const result = data.data
@@ -203,6 +210,10 @@ function selectScope(next: Scope) {
   page.value = 1
   approveId.value = null
   loadOrders()
+}
+
+function lockScope() {
+  scopeChosen.value = true
 }
 
 function handleSizeChange() {
@@ -247,6 +258,7 @@ async function confirmApprove(order: OrderSummary) {
     await api.patch(`/borrows/${order.id}/approve`, { due_date: approveDue.value })
     ElMessage.success('审批通过，库存已扣减')
     approveId.value = null
+    lockScope()
     await loadOrders(true)
   } catch (reason) {
     ElMessage.error(errorMessage(reason))
@@ -258,11 +270,12 @@ async function confirmApprove(order: OrderSummary) {
 const cancellingId = ref<number | null>(null)
 async function cancelOrder(order: OrderSummary) {
   if (cancellingId.value) return
+  const asAdmin = canManage.value
   const adminText = `确定取消订单 #${order.id}（${order.user_name}）吗？`
   const userText = `确定撤回订单 #${order.id} 的借用申请吗？`
   try {
-    await ElMessageBox.confirm(isAdmin.value ? adminText : userText, isAdmin.value ? '取消订单' : '撤回申请', {
-      confirmButtonText: isAdmin.value ? '取消订单' : '撤回申请',
+    await ElMessageBox.confirm(asAdmin ? adminText : userText, asAdmin ? '取消订单' : '撤回申请', {
+      confirmButtonText: asAdmin ? '取消订单' : '撤回申请',
       cancelButtonText: '再想想',
       type: 'warning',
     })
@@ -272,8 +285,9 @@ async function cancelOrder(order: OrderSummary) {
   cancellingId.value = order.id
   try {
     await api.patch(`/borrows/${order.id}/cancel`)
-    ElMessage.success(isAdmin.value ? '订单已取消' : '申请已撤回')
+    ElMessage.success(asAdmin ? '订单已取消' : '申请已撤回')
     if (approveId.value === order.id) approveId.value = null
+    lockScope()
     await loadOrders(true)
   } catch (reason) {
     ElMessage.error(errorMessage(reason))
@@ -321,6 +335,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
     })
     await api.post(`/return-records/${record.id}/void`, { void_reason: String(value).trim() })
     ElMessage.success('归还流水已作废，库存与订单状态已冲正')
+    lockScope()
     await Promise.all([loadDetail(detail.value.id), loadOrders(true)])
   } catch (reason) {
     if (reason !== 'cancel' && reason !== 'close') ElMessage.error(errorMessage(reason))
@@ -383,6 +398,7 @@ async function submitReturn() {
     await api.post(`/borrows/${returnTarget.value.id}/return`, { returns })
     ElMessage.success('归还登记成功')
     returnVisible.value = false
+    lockScope()
     await loadOrders(true)
   } catch (reason) {
     returnError.value = errorMessage(reason)
@@ -391,6 +407,14 @@ async function submitReturn() {
   }
 }
 
+watch(() => route.query.mine, (value, oldValue) => {
+  if ((value === '1') === (oldValue === '1')) return
+  scopeChosen.value = false
+  page.value = 1
+  approveId.value = null
+  loadOrders()
+})
+
 onMounted(() => loadOrders())
 </script>
 
@@ -398,14 +422,18 @@ onMounted(() => loadOrders())
   <div class="page">
     <div class="page-head">
       <div>
-        <h1>借用记录</h1>
-        <p v-if="isAdmin">审批待处理申请，登记归还，查看历史订单</p>
+        <h1>{{ mineMode ? '我的借用申请' : '借用记录' }}</h1>
+        <p v-if="mineMode">查看自己提交的借用申请、审批进度和归还情况</p>
+        <p v-else-if="isAdmin">审批待处理申请，登记归还，查看历史订单</p>
         <p v-else>查看你的借用申请和归还进度</p>
       </div>
-      <el-button :loading="loading" @click="loadOrders()">
-        <el-icon><Refresh /></el-icon>
-        <span>刷新</span>
-      </el-button>
+      <div class="head-actions">
+        <el-button v-if="mineMode" @click="router.push('/borrows')">返回审批队列</el-button>
+        <el-button :loading="loading" @click="loadOrders()">
+          <el-icon><Refresh /></el-icon>
+          <span>刷新</span>
+        </el-button>
+      </div>
     </div>
 
     <el-card shadow="never">
@@ -437,7 +465,10 @@ onMounted(() => loadOrders())
             <div class="order-who">
               <span class="avatar">{{ order.user_name.slice(0, 1).toUpperCase() }}</span>
               <div class="who-text">
-                <strong>{{ order.user_name }}</strong>
+                <strong>
+                  {{ order.user_name }}
+                  <el-tag v-if="isAdmin && !mineMode && order.user_id === currentUser?.id" size="small" round effect="plain" class="mine-tag">我的申请</el-tag>
+                </strong>
                 <span :title="formatShort(order.submit_at)">#{{ order.id }} · {{ relativeTime(order.submit_at) }}提交</span>
               </div>
             </div>
@@ -462,13 +493,13 @@ onMounted(() => loadOrders())
             </div>
             <div class="order-actions">
               <template v-if="order.status === 0">
-                <template v-if="isAdmin">
+                <template v-if="canManage">
                   <el-button size="small" :loading="cancellingId === order.id" @click="cancelOrder(order)">取消订单</el-button>
                   <el-button size="small" type="primary" @click="toggleApprove(order)">{{ approveId === order.id ? '收起' : '通过' }}</el-button>
                 </template>
                 <el-button v-else size="small" :loading="cancellingId === order.id" @click="cancelOrder(order)">撤回申请</el-button>
               </template>
-              <el-button v-else-if="isAdmin && (order.status === 1 || order.status === 2)" size="small" type="primary"
+              <el-button v-else-if="canManage && (order.status === 1 || order.status === 2)" size="small" type="primary"
                 @click="openReturn(order)">登记归还</el-button>
               <el-button size="small" link type="primary" @click="openDetail(order)">详情</el-button>
             </div>
@@ -545,7 +576,7 @@ onMounted(() => loadOrders())
                 <span class="record-meta">流水 #{{ record.id }} · {{ formatShort(record.return_at) }}<template v-if="record.remark"> · {{ record.remark }}</template></span>
                 <span v-if="record.is_void && record.void_reason" class="record-void">作废原因：{{ record.void_reason }}</span>
               </div>
-              <el-button v-if="isAdmin && !record.is_void" link type="danger" size="small" @click="voidRecord(record)">作废</el-button>
+              <el-button v-if="canManage && !record.is_void" link type="danger" size="small" @click="voidRecord(record)">作废</el-button>
             </li>
           </ul>
         </template>
@@ -606,6 +637,18 @@ onMounted(() => loadOrders())
 </template>
 
 <style scoped>
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mine-tag {
+  margin-left: 4px;
+  vertical-align: 1px;
+}
+
 .scope-tabs {
   display: flex;
   flex-wrap: wrap;
