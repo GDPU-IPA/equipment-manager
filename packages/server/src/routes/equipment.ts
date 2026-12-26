@@ -16,6 +16,30 @@ const parseId = (raw: unknown): number | null => {
 
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
+async function categoryScopeIds(categoryId: number): Promise<number[]> {
+    const categories = await prisma.itemCategory.findMany({ select: { id: true, parent_id: true } });
+    const byId = new Map(categories.map((category) => [category.id, category]));
+    if (!byId.has(categoryId)) return [];
+    const children = new Map<number, number[]>();
+    for (const category of categories) {
+        if (category.parent_id === 0) continue;
+        const list = children.get(category.parent_id) ?? [];
+        list.push(category.id);
+        children.set(category.parent_id, list);
+    }
+    const ids: number[] = [];
+    const seen = new Set<number>();
+    const queue = [categoryId];
+    while (queue.length > 0) {
+        const current = queue.shift()!;
+        if (seen.has(current) || !byId.has(current)) continue;
+        seen.add(current);
+        ids.push(current);
+        queue.push(...(children.get(current) ?? []));
+    }
+    return ids;
+}
+
 const itemBaseSelect = {
     id: true,
     name: true,
@@ -63,9 +87,12 @@ router.get('/', async (req: Request, res: Response) => {
                 ? { status: 0 }
                 : {};
 
+    const categoryScope = Number.isInteger(categoryId) && categoryId > 0
+        ? await categoryScopeIds(categoryId)
+        : null;
     const where: Prisma.ItemWhereInput = {
         ...(name ? { name: { contains: escapeLike(name), mode: 'insensitive' } } : {}),
-        ...(Number.isInteger(categoryId) && categoryId > 0 ? { category_id: categoryId } : {}),
+        ...(categoryScope ? { category_id: { in: categoryScope } } : {}),
         ...(status !== null ? { status } : {}),
         ...stateWhere,
     };
@@ -95,9 +122,17 @@ router.get('/summary', async (req: Request, res: Response) => {
         return;
     }
 
+    let categoryScope: number[] | null = null;
+    if (Number.isInteger(categoryId) && categoryId > 0) {
+        categoryScope = await categoryScopeIds(categoryId);
+        if (categoryScope.length === 0) {
+            res.json({ code: 200, msg: 'success', data: { total: 0, available: 0, out: 0, disabled: 0 } });
+            return;
+        }
+    }
     const conditions: PrismaClient.Sql[] = [];
     if (name) conditions.push(PrismaClient.sql`name ILIKE ${`%${escapeLike(name)}%`}`);
-    if (Number.isInteger(categoryId) && categoryId > 0) conditions.push(PrismaClient.sql`category_id = ${categoryId}`);
+    if (categoryScope) conditions.push(PrismaClient.sql`category_id IN (${PrismaClient.join(categoryScope)})`);
     const whereSql = conditions.length
         ? PrismaClient.sql`WHERE ${PrismaClient.join(conditions, ' AND ')}`
         : PrismaClient.sql`WHERE TRUE`;
