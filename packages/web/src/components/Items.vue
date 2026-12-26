@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // import {ref} from 'vue'
 import { computed, onMounted, ref } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { currentUser } from '../session'
 
@@ -54,6 +54,7 @@ async function batchUpdateStatus(status: 0 | 1) {
     selectedIds.value = []
     batchMode.value = false
     await loadItems()
+    ElMessage.success(status === 1 ? '已批量启用器材' : '已批量停用器材')
   } catch (reason) {
     error.value = errorMessage(reason)
   } finally {
@@ -117,6 +118,7 @@ async function save() {
     else await api.post('/equipments', form.value)
     dialogVisible.value = false
     await loadItems()
+    ElMessage.success('器材已保存')
   } catch (reason) { formError.value = errorMessage(reason) }
   finally { saving.value = false }
 }
@@ -164,8 +166,8 @@ onMounted(() => { loadCategories(); loadItems() })
     </template>
     <el-form inline class="filters">
       <el-form-item label="名称"><el-input v-model="name" clearable placeholder="器材名称"
-          @keyup.enter="search" /></el-form-item>
-      <el-form-item label="分类"><el-select v-model="categoryId" clearable placeholder="全部"
+          @keyup.enter="search" @clear="search" /></el-form-item>
+      <el-form-item label="分类"><el-select v-model="categoryId" clearable placeholder="全部" @change="search"
           style="width: 160px"><el-option v-for="category in categories" :key="category.id" :label="category.name"
             :value="category.id" /></el-select></el-form-item>
       <el-form-item><el-button type="primary" @click="search">查询</el-button></el-form-item>

@@ -99,7 +99,9 @@ async function save() {
       <el-form-item label="旧密码"><el-input v-model="oldPassword" type="password" show-password
           autocomplete="current-password" /></el-form-item>
       <el-form-item label="新密码"><el-input v-model="newPassword" type="password" show-password
-          autocomplete="new-password" placeholder="请输入8-16位强密码" /></el-form-item>
+          autocomplete="new-password" placeholder="请输入8-16位强密码" />
+        <div class="field-hint">{{ passwordRule }}</div>
+      </el-form-item>
       <el-form-item label="确认新密码"><el-input v-model="confirmation" type="password" show-password
           autocomplete="new-password" /></el-form-item>
       <el-button type="primary" native-type="submit" :loading="saving">保存密码</el-button>
@@ -113,6 +115,14 @@ async function save() {
 <style scoped>
 .password-form {
   max-width: 420px;
+}
+
+.field-hint {
+  width: 100%;
+  margin-top: 4px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .el-button{

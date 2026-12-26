@@ -178,7 +178,7 @@ onMounted(loadUsers)
     </el-tabs>
     <el-form inline class="filters">
       <el-form-item label="状态">
-        <el-select v-model="status" clearable placeholder="全部" style="width: 120px">
+        <el-select v-model="status" clearable placeholder="全部" style="width: 120px" @change="search">
           <el-option label="启用" :value="1" />
           <el-option label="停用" :value="0" />
         </el-select>
@@ -231,7 +231,8 @@ onMounted(loadUsers)
       </el-tab-pane>
       <el-tab-pane label="修改用户类型" name="role">
         <el-form label-position="top" :disabled="saving" @submit.prevent="updateRole">
-          <el-form-item label="用户类型"><el-radio-group v-model="selectedRole"><el-radio value="user">普通用户</el-radio><el-radio value="admin">管理员</el-radio></el-radio-group></el-form-item>
+          <el-form-item label="用户类型"><el-radio-group v-model="selectedRole"><el-radio value="user"
+              :disabled="resetting?.id === currentUser?.id">普通用户</el-radio><el-radio value="admin">管理员</el-radio></el-radio-group></el-form-item>
           <el-button type="primary" native-type="submit" :loading="saving">保存用户类型</el-button>
         </el-form>
       </el-tab-pane>
