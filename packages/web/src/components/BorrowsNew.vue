@@ -2,8 +2,9 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Search, ShoppingCart } from '@element-plus/icons-vue'
+import { Search, ShoppingCart, CircleCheckFilled } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
+import { currentUser } from '../session'
 
 interface Equipment {
   id: number
@@ -27,8 +28,16 @@ interface CartLine {
   borrow_qty: number
 }
 
+interface SubmittedResult {
+  id: number
+  items: CartLine[]
+  count: number
+  remark: string
+}
+
 const router = useRouter()
 const PAGE_SIZE = 12
+const isAdmin = computed(() => currentUser.value?.role === 'admin')
 
 const items = ref<Equipment[]>([])
 const categories = ref<Category[]>([])
@@ -44,6 +53,7 @@ const remark = ref('')
 const submitting = ref(false)
 const submitError = ref('')
 const cartOpen = ref(false)
+const submitted = ref<SubmittedResult | null>(null)
 
 const hasFilter = computed(() => Boolean(keyword.value.trim() || categoryId.value !== undefined))
 const cartCount = computed(() => cart.value.reduce((sum, line) => sum + line.borrow_qty, 0))
@@ -59,9 +69,27 @@ async function loadCategories() {
   } catch (reason) { error.value = errorMessage(reason) }
 }
 
-async function loadItems() {
-  loading.value = true
-  error.value = ''
+let itemsReq = 0
+
+function syncCartAvailability(list: Equipment[]) {
+  if (!cart.value.length) return
+  const byId = new Map(list.map(item => [item.id, item]))
+  for (const line of [...cart.value]) {
+    const current = byId.get(line.item_id)
+    if (!current) continue
+    line.available_stock = current.available_stock
+    if (line.available_stock <= 0) {
+      cart.value = cart.value.filter(entry => entry.item_id !== line.item_id)
+    } else if (line.borrow_qty > line.available_stock) {
+      line.borrow_qty = line.available_stock
+    }
+  }
+}
+
+async function loadItems(silent = false) {
+  const req = ++itemsReq
+  if (!silent) loading.value = true
+  if (!silent) error.value = ''
   try {
     const { data } = await api.get<ApiResponse<PageData<Equipment>>>('/equipments', {
       params: {
@@ -72,13 +100,20 @@ async function loadItems() {
         state: 'available',
       },
     })
+    if (req !== itemsReq) return
     items.value = data.data.list
     total.value = data.data.total
+    syncCartAvailability(items.value)
   } catch (reason) {
-    error.value = errorMessage(reason)
-    items.value = []
-    total.value = 0
-  } finally { loading.value = false }
+    if (req !== itemsReq) return
+    if (!silent) {
+      error.value = errorMessage(reason)
+      items.value = []
+      total.value = 0
+    }
+  } finally {
+    if (req === itemsReq && !silent) loading.value = false
+  }
 }
 
 let searchTimer: number | undefined
@@ -150,21 +185,35 @@ async function submitBorrow() {
     ElMessage.warning('请先选择要借用的器材')
     return
   }
+  const snapshot = cart.value.map(line => ({ ...line }))
+  const count = cartCount.value
+  const note = remark.value.trim()
   submitting.value = true
   try {
-    await api.post('/borrows', {
-      items: cart.value.map(line => ({ item_id: line.item_id, borrow_qty: line.borrow_qty })),
-      remark: remark.value.trim() || undefined,
+    const { data } = await api.post<ApiResponse<{ id?: number }>>('/borrows', {
+      items: snapshot.map(line => ({ item_id: line.item_id, borrow_qty: line.borrow_qty })),
+      remark: note || undefined,
     })
-    const count = cartCount.value
-    clearCart()
+    submitted.value = { id: Number(data.data?.id) || 0, items: snapshot, count, remark: note }
+    cart.value = []
+    remark.value = ''
+    cartOpen.value = false
     ElMessage.success(`借用申请已提交（共 ${count} 件），等待管理员审批`)
-    await router.push('/borrows')
   } catch (reason) {
     submitError.value = errorMessage(reason)
+    await loadItems(true)
   } finally {
     submitting.value = false
   }
+}
+
+function continueBorrow() {
+  submitted.value = null
+  loadItems()
+}
+
+function viewMyBorrows() {
+  router.push({ path: '/borrows', query: isAdmin.value ? { mine: '1' } : undefined })
 }
 
 onMounted(() => {
@@ -183,6 +232,37 @@ onMounted(() => {
       <el-button @click="router.push('/borrows')">借用记录</el-button>
     </div>
 
+    <template v-if="submitted">
+      <section class="result-card">
+        <span class="result-icon"><el-icon :size="34"><CircleCheckFilled /></el-icon></span>
+        <h2>借用申请已提交</h2>
+        <p>等待管理员审批，通过后即可按应还时间领取并归还器材</p>
+        <div class="result-summary">
+          <div class="result-row">
+            <span>订单编号</span>
+            <strong>#{{ submitted.id }}</strong>
+          </div>
+          <div class="result-row">
+            <span>借用数量</span>
+            <strong>{{ submitted.items.length }} 种 · 共 {{ submitted.count }} 件</strong>
+          </div>
+          <div v-for="line in submitted.items" :key="line.item_id" class="result-item">
+            <span>{{ line.name }}</span>
+            <strong>×{{ line.borrow_qty }}</strong>
+          </div>
+          <div v-if="submitted.remark" class="result-row result-note">
+            <span>备注</span>
+            <strong>{{ submitted.remark }}</strong>
+          </div>
+        </div>
+        <div class="result-actions">
+          <el-button @click="continueBorrow">继续借用</el-button>
+          <el-button type="primary" @click="viewMyBorrows">{{ isAdmin ? '查看我的申请' : '查看借用进度' }}</el-button>
+        </div>
+      </section>
+    </template>
+
+    <template v-else>
     <div class="borrow-layout">
       <el-card shadow="never" class="browse-card">
         <div class="filter-panel">
@@ -289,6 +369,7 @@ onMounted(() => {
       </div>
       <el-button type="primary" @click="cartOpen = true">查看借用清单</el-button>
     </div>
+    </template>
   </div>
 </template>
 
@@ -641,6 +722,111 @@ onMounted(() => {
 .bar-info span {
   font-size: 12px;
   color: var(--app-muted);
+}
+
+.result-card {
+  max-width: 520px;
+  margin: 12px auto 0;
+  padding: 32px 28px;
+  border: 1px solid var(--app-border);
+  border-radius: 16px;
+  background: #ffffff;
+  text-align: center;
+  box-shadow: 0 6px 24px rgba(20, 43, 93, 0.06);
+}
+
+.result-icon {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 14px;
+  border-radius: 50%;
+  background: #e8f7ee;
+  color: #12b76a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.result-card h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: #101828;
+}
+
+.result-card > p {
+  margin: 6px 0 20px;
+  font-size: 13px;
+  color: var(--app-muted);
+}
+
+.result-summary {
+  margin-bottom: 20px;
+  padding: 6px 14px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: #fbfcfe;
+  text-align: left;
+}
+
+.result-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f3f8;
+  font-size: 13px;
+}
+
+.result-row span {
+  flex-shrink: 0;
+  color: var(--app-muted);
+}
+
+.result-row strong {
+  color: #1f2937;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.result-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0 9px 12px;
+  border-bottom: 1px solid #f0f3f8;
+  font-size: 13px;
+  color: #344054;
+}
+
+.result-item strong {
+  color: #142b5d;
+}
+
+.result-summary > :last-child {
+  border-bottom: 0;
+}
+
+.result-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.result-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+@media (max-width: 768px) {
+  .result-card {
+    margin-top: 4px;
+    padding: 26px 18px;
+  }
+
+  .result-actions :deep(.el-button) {
+    flex: 1 1 140px;
+  }
 }
 
 @media (max-width: 768px) {
