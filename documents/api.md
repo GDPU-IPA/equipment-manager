@@ -26,6 +26,7 @@
 | 重置密码(管理员)| POST | `/api/user/{id}/password`| 管理员重置指定用户的密码 |
 | 修改用户资料(管理员)| PATCH | `/api/user/{id}/profile`| 管理员修改指定用户的 profile |
 | 修改用户类型(管理员)| PATCH | `/api/user/{id}/role`| 管理员调整用户角色（`user`/`admin`） |
+| 停用/启用用户(管理员)| PATCH | `/api/user/{id}/status`| 管理员停用或启用账号（`0`/`1`，不可停用自己） |
 | 用户列表 | GET | `/api/user` | 管理员获取用户列表（支持分页/角色/状态筛选） |
 
 ### 1. 注册

@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { isStrongPassword, passwordRule } from '../password'
+import { currentUser } from '../session'
 
 interface UserRecord {
   id: number
@@ -26,6 +27,7 @@ const dialogVisible = ref(false)
 const newPassword = ref('')
 const confirmation = ref('')
 const saving = ref(false)
+const statusSaving = ref(false)
 const resetError = ref('')
 const success = ref('')
 const managementTab = ref<'password' | 'role' | 'profile'>('password')
@@ -97,6 +99,19 @@ async function resetPassword() {
     success.value = `已修改 ${resetting.value.username} 的密码`
   } catch (reason) { resetError.value = errorMessage(reason) }
   finally { saving.value = false }
+}
+
+async function toggleStatus(user: UserRecord) {
+  if (statusSaving.value) return
+  statusSaving.value = true
+  error.value = ''
+  try {
+    const status = user.status === 1 ? 0 : 1
+    await api.patch(`/user/${user.id}/status`, { status })
+    success.value = `已${status === 1 ? '启用' : '停用'} ${user.username}`
+    await loadUsers()
+  } catch (reason) { error.value = errorMessage(reason) }
+  finally { statusSaving.value = false }
 }
 
 function formatDate(value: string) {
@@ -174,7 +189,11 @@ onMounted(loadUsers)
       <el-table-column label="创建时间" width="180">
         <template #default="{ row }">{{ formatDate(row.created_at) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="100" fixed="right"><template #default="{ row }"><el-button link type="primary" @click="openReset(row)">管理</el-button></template></el-table-column>
+      <el-table-column label="操作" width="170" fixed="right"><template #default="{ row }">
+        <el-button link type="primary" @click="openReset(row)">管理</el-button>
+        <el-button v-if="row.id !== currentUser?.id" link :type="row.status === 1 ? 'danger' : 'success'"
+          :loading="statusSaving" @click="toggleStatus(row)">{{ row.status === 1 ? '停用' : '启用' }}</el-button>
+      </template></el-table-column>
     </el-table>
     <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total" :page-sizes="[10, 20, 50]" layout="total, sizes, prev, pager, next" @current-change="loadUsers" @size-change="search" />
   </el-card>

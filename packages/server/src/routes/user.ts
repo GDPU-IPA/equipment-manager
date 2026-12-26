@@ -194,6 +194,30 @@ router.patch('/:id/role', requireAdmin, async (req: Request, res: Response) => {
   res.json({ code: 200, msg: 'success', data: user });
 });
 
+router.patch('/:id/status', requireAdmin, async (req: Request, res: Response) => {
+  const id = parseId(req.params.id);
+  const { status } = req.body ?? {};
+  if (id === null) {
+    res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
+    return;
+  }
+  if (status !== 0 && status !== 1) {
+    res.status(400).json({ code: 400, msg: 'status_must_be_0_or_1', data: null });
+    return;
+  }
+  if (id === Number((req as AuthenticatedRequest).user.sub) && status === 0) {
+    res.status(400).json({ code: 400, msg: 'cannot_disable_yourself', data: null });
+    return;
+  }
+
+  const result = await prisma.user.updateMany({ where: { id }, data: { status } });
+  if (result.count === 0) {
+    res.status(404).json({ code: 404, msg: 'user_not_found', data: null });
+    return;
+  }
+  res.json({ code: 200, msg: 'success', data: { id, status } });
+});
+
 router.patch('/:id/profile', requireAdmin, async (req: Request, res: Response) => {
   const id = parseId(req.params.id);
   const profile = req.body?.profile;
