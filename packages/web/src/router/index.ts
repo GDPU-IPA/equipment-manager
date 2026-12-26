@@ -30,11 +30,13 @@ router.afterEach(to => {
         ? ['/borrows', '/borrows/new', '/item', '/categories', '/users', '/account']
         : ['/borrows', '/borrows/new', '/account']
     const preload = () => paths.forEach(prefetchRoute)
-    if (typeof window.requestIdleCallback === 'function') {
-        window.requestIdleCallback(preload, { timeout: 3000 })
-    } else {
-        window.setTimeout(preload, 1500)
-    }
+    window.setTimeout(() => {
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(preload, { timeout: 2000 })
+        } else {
+            preload()
+        }
+    }, 1500)
 })
 
 router.beforeEach(async to => {
