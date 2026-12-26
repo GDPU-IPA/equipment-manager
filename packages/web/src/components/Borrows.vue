@@ -198,7 +198,7 @@ onMounted(() => loadOrders())
     <div class="page-head">
       <div>
         <h1>借用审批</h1>
-        <p>审批成员提交的借用申请、登记归还；本人的申请请到「我的借用」查看</p>
+        <p>审批借用申请、登记归还并查看历史；本人的申请会标注「我的申请」，同样可以在这里直接处理</p>
       </div>
       <div class="head-actions">
         <el-button @click="router.push('/my-borrows')">

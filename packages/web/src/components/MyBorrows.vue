@@ -1,18 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, ShoppingCart, Tickets } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse } from '../api'
-import { currentUser } from '../session'
 import type { OrderCounts, OrderListData, OrderSummary, Scope } from '../order'
 import OrderCard from './OrderCard.vue'
 import OrderDetailDrawer from './OrderDetailDrawer.vue'
 import OrderTabs from './OrderTabs.vue'
-import ReturnDrawer from './ReturnDrawer.vue'
 
 const router = useRouter()
-const isAdmin = computed(() => currentUser.value?.role === 'admin')
 
 const scope = ref<Scope>('all')
 const scopeChosen = ref(false)
@@ -121,18 +118,6 @@ function openDetail(order: OrderSummary) {
   detailVisible.value = true
 }
 
-const returnVisible = ref(false)
-const returnOrderId = ref<number | null>(null)
-function openReturn(order: OrderSummary) {
-  returnOrderId.value = order.id
-  returnVisible.value = true
-}
-
-async function onReturnSuccess() {
-  lockScope()
-  await loadOrders(true)
-}
-
 onMounted(() => loadOrders())
 </script>
 
@@ -179,8 +164,6 @@ onMounted(() => loadOrders())
           <template #actions>
             <el-button v-if="order.status === 0" size="small" :loading="cancellingId === order.id"
               @click="withdrawOrder(order)">撤回申请</el-button>
-            <el-button v-else-if="isAdmin && (order.status === 1 || order.status === 2)" size="small" type="primary"
-              @click="openReturn(order)">登记归还</el-button>
             <el-button size="small" link type="primary" @click="openDetail(order)">详情</el-button>
           </template>
         </OrderCard>
@@ -193,9 +176,7 @@ onMounted(() => loadOrders())
       </div>
     </el-card>
 
-    <OrderDetailDrawer v-model="detailVisible" :order-id="detailOrderId" :can-manage="isAdmin"
-      @changed="loadOrders(true)" />
-    <ReturnDrawer v-model="returnVisible" :order-id="returnOrderId" @success="onReturnSuccess" />
+    <OrderDetailDrawer v-model="detailVisible" :order-id="detailOrderId" />
   </div>
 </template>
 

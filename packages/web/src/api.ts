@@ -82,7 +82,6 @@ const ERROR_TEXT: Record<string, string> = {
   borrow_not_found: '借用订单不存在',
   borrow_access_denied: '无权查看该借用订单',
   borrow_is_not_pending: '订单不是待审批状态',
-  cannot_approve_own_borrow: '不能审批自己的借用申请，请由其他管理员处理',
   borrow_is_not_active: '订单当前状态不能归还',
   only_pending_borrows_can_be_cancelled: '只有待审批的订单可以取消',
   invalid_borrow_status: '订单状态参数不合法',

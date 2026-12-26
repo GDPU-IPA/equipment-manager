@@ -28,19 +28,17 @@ const loading = ref(false)
 const error = ref('')
 
 const isAdmin = computed(() => currentUser.value?.role === 'admin')
-const approvalPending = computed(() => isAdmin.value ? approvalCounts.value.pending : 0)
+const visibleCounts = computed(() => isAdmin.value ? approvalCounts.value : ownCounts.value)
+const pendingApprovals = computed(() => visibleCounts.value.pending)
 const ownPending = computed(() => ownCounts.value.pending)
 
 const stats = computed(() => {
-  const hint = approvalPending.value > 0
-    ? `待审批 ${approvalPending.value}`
-    : ownPending.value > 0
-      ? `待审批 ${ownPending.value}`
-      : ownCounts.value.borrowed > 0 ? `借出中 ${ownCounts.value.borrowed}` : ''
-  const total = ownCounts.value.all + (isAdmin.value ? approvalCounts.value.all : 0)
+  const hint = pendingApprovals.value > 0
+    ? `待审批 ${pendingApprovals.value}`
+    : visibleCounts.value.borrowed > 0 ? `借出中 ${visibleCounts.value.borrowed}` : ''
   const list = [
     { key: 'equipment', label: '器材数量', value: equipmentTotal.value, icon: Monitor, hint: '' },
-    { key: 'orders', label: '借用订单', value: total, icon: Tickets, hint },
+    { key: 'orders', label: '借用订单', value: visibleCounts.value.all, icon: Tickets, hint },
   ]
   if (isAdmin.value) list.push({ key: 'users', label: '用户数量', value: userTotal.value, icon: User, hint: '' })
   list.push({ key: 'category', label: '启用分类', value: categoryTotal.value, icon: Collection, hint: '' })
@@ -48,21 +46,20 @@ const stats = computed(() => {
 })
 
 const banner = computed(() => {
-  if (isAdmin.value && approvalPending.value > 0) {
-    return {
-      title: `有 ${approvalPending.value} 条借用申请等待审批`,
-      sub: '审批通过后立即扣减可用库存',
-      action: '去处理',
-      to: '/borrows',
-    }
-  }
-  if (ownPending.value > 0) {
-    return {
-      title: isAdmin.value ? `你有 ${ownPending.value} 条个人申请等待其他管理员审批` : `你有 ${ownPending.value} 条借用申请等待审批`,
-      sub: isAdmin.value ? '自己的申请不能自审，可在「我的借用」查看或撤回' : '管理员通过后即可领取器材',
-      action: isAdmin.value ? '查看我的借用' : '查看进度',
-      to: '/my-borrows',
-    }
+  if (pendingApprovals.value > 0) {
+    return isAdmin.value
+      ? {
+        title: `有 ${pendingApprovals.value} 条借用申请等待审批`,
+        sub: '审批通过后立即扣减可用库存',
+        action: '去处理',
+        to: '/borrows',
+      }
+      : {
+        title: `你有 ${pendingApprovals.value} 条借用申请等待审批`,
+        sub: '管理员通过后即可领取器材',
+        action: '查看进度',
+        to: '/my-borrows',
+      }
   }
   return null
 })
@@ -81,9 +78,9 @@ const quickLinks = computed(() => {
       {
         path: '/borrows',
         label: '借用审批',
-        desc: '审批成员的申请并登记归还',
+        desc: '审批借用申请、登记归还并查看历史',
         icon: DocumentChecked,
-        badge: approvalPending.value > 0 ? `待审批 ${approvalPending.value}` : '',
+        badge: pendingApprovals.value > 0 ? `待审批 ${pendingApprovals.value}` : '',
       },
       { path: '/item', label: '器材管理', desc: '调整库存、启用或停用器材', icon: Monitor, badge: '' },
       { path: '/categories', label: '器材分类', desc: '维护分类层级与启停', icon: Collection, badge: '' },

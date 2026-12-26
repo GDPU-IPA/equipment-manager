@@ -16,13 +16,7 @@ const props = withDefaults(defineProps<{ order: OrderSummary; showUser?: boolean
 })
 
 const initial = computed(() => props.order.user_name.slice(0, 1).toUpperCase())
-const waitingText = computed(() => {
-  const me = currentUser.value
-  if (me?.role === 'admin' && props.order.status === 0 && props.order.user_id === me.id) {
-    return '等待其他管理员审批'
-  }
-  return '等待管理员审批'
-})
+const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
 </script>
 
 <template>
@@ -32,7 +26,10 @@ const waitingText = computed(() => {
         <span v-if="showUser" class="avatar">{{ initial }}</span>
         <div class="who-text">
           <template v-if="showUser">
-            <strong>{{ order.user_name }}</strong>
+            <strong>
+              {{ order.user_name }}
+              <el-tag v-if="isOwn" size="small" round effect="plain" class="mine-tag">我的申请</el-tag>
+            </strong>
             <span :title="formatShort(order.submit_at)">#{{ order.id }} · {{ relativeTime(order.submit_at) }}提交</span>
           </template>
           <template v-else>
@@ -58,7 +55,7 @@ const waitingText = computed(() => {
     <footer class="order-foot">
       <div class="order-due">
         <template v-if="order.due_date"><span class="muted">应还</span> {{ formatShort(order.due_date) }}</template>
-        <template v-else><span class="muted">{{ order.status === 0 ? waitingText : '未设置应还时间' }}</span></template>
+        <template v-else><span class="muted">{{ order.status === 0 ? '等待管理员审批' : '未设置应还时间' }}</span></template>
       </div>
       <div class="order-actions">
         <slot name="actions" />
@@ -125,6 +122,12 @@ const waitingText = computed(() => {
 .who-text strong {
   font-size: 14px;
   color: #1f2937;
+}
+
+.mine-tag {
+  margin-left: 4px;
+  vertical-align: 0;
+  font-weight: 500;
 }
 
 .who-text span {
