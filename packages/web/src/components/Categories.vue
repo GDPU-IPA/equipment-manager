@@ -10,24 +10,29 @@
       </div>
     </template>
     <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
-    <el-table v-loading="loading" :data="categories" stripe empty-text="暂无启用分类">
-      <el-table-column prop="id" label="编号" width="90" />
-      <el-table-column prop="name" label="分类名称" min-width="180" />
+    <el-alert v-if="success" :title="success" type="success" show-icon class="message" />
+    <el-table v-loading="loading" :data="categories" stripe empty-text="暂无分类">
+      <el-table-column prop="id" label="编号" width="80" />
+      <el-table-column prop="name" label="分类名称" min-width="160" />
       <el-table-column label="父分类" width="140">
         <template #default="{ row }">{{ parentName(row.parent_id) }}</template>
       </el-table-column>
-      <el-table-column prop="sort_order" label="排序" width="100" />
-      <el-table-column prop="icon" label="图标" min-width="140">
-        <template #default="{ row }">{{ row.icon || '-' }}</template>
+      <el-table-column prop="sort_order" label="排序" width="90" />
+      <el-table-column label="状态" width="100">
+        <template #default="{ row }">
+          <el-tag :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '启用' : '停用' }}</el-tag>
+        </template>
       </el-table-column>
       <el-table-column label="操作" width="140" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-          <el-button link type="warning" @click="toggleStatus(row)">停用</el-button>
+          <el-button link :type="row.status === 1 ? 'warning' : 'success'" @click="toggleStatus(row)">
+            {{ row.status === 1 ? '停用' : '启用' }}
+          </el-button>
         </template>
       </el-table-column>
     </el-table>
-    <p class="hint">列表仅显示启用中的分类；停用后分类及其器材仍保留，只是不再展示在分类列表。</p>
+    <p class="hint">停用后的分类会保留并显示在列表中，可随时重新启用；停用前需先停用其下器材与子分类。</p>
   </el-card>
 
   <el-dialog v-model="dialogVisible" :title="editingId ? '编辑分类' : '新增分类'" width="min(460px, 92vw)"
@@ -67,6 +72,7 @@ interface Category {
   name: string
   sort_order: number
   icon: string | null
+  status: number
 }
 
 interface CategoryForm {
@@ -79,6 +85,7 @@ interface CategoryForm {
 const categories = ref<Category[]>([])
 const loading = ref(false)
 const error = ref('')
+const success = ref('')
 const dialogVisible = ref(false)
 const editingId = ref<number>()
 const saving = ref(false)
@@ -87,18 +94,21 @@ const form = ref<CategoryForm>({ name: '', parent_id: 0, sort_order: 0, icon: ''
 
 const parentOptions = computed(() => [
   { id: 0, name: '顶级分类' },
-  ...categories.value.filter(item => item.id !== editingId.value),
+  ...categories.value.filter(item => item.status === 1 && item.id !== editingId.value),
 ])
 
 function parentName(parentId: number) {
-  return parentId === 0 ? '顶级分类' : categories.value.find(item => item.id === parentId)?.name || `#${parentId}`
+  if (parentId === 0) return '顶级分类'
+  const parent = categories.value.find(item => item.id === parentId)
+  if (!parent) return `#${parentId}`
+  return parent.status === 1 ? parent.name : `${parent.name}（已停用）`
 }
 
 async function loadCategories() {
   loading.value = true
   error.value = ''
   try {
-    const { data } = await api.get<ApiResponse<Category[]>>('/categories')
+    const { data } = await api.get<ApiResponse<Category[]>>('/categories', { params: { all: 1 } })
     categories.value = data.data
   } catch (reason) {
     error.value = errorMessage(reason)
@@ -156,19 +166,23 @@ async function save() {
 
 async function toggleStatus(row: Category) {
   error.value = ''
-  try {
-    await ElMessageBox.confirm(`确定停用分类「${row.name}」吗？停用后不会再出现在分类选择中。`, '停用分类', {
-      confirmButtonText: '停用',
-      cancelButtonText: '取消',
-      type: 'warning',
-    })
-  } catch {
-    return
+  success.value = ''
+  const nextStatus = row.status === 1 ? 0 : 1
+  if (nextStatus === 0) {
+    try {
+      await ElMessageBox.confirm(`确定停用分类「${row.name}」吗？停用后不会再出现在分类选择中。`, '停用分类', {
+        confirmButtonText: '停用',
+        cancelButtonText: '取消',
+        type: 'warning',
+      })
+    } catch {
+      return
+    }
   }
   try {
-    await api.patch(`/categories/${row.id}/status`, { status: 0 })
+    await api.patch(`/categories/${row.id}/status`, { status: nextStatus })
     await loadCategories()
-    ElMessage.success('分类已停用')
+    ElMessage.success(nextStatus === 0 ? '分类已停用' : '分类已启用')
   } catch (reason) {
     error.value = errorMessage(reason)
   }
