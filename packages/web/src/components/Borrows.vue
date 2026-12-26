@@ -46,7 +46,7 @@
     <div v-loading="detailLoading">
       <el-alert v-if="detailError" :title="detailError" type="error" show-icon class="message" />
       <template v-if="detail">
-        <el-descriptions :column="2" border size="small">
+        <el-descriptions :column="narrow ? 1 : 2" border size="small">
           <el-descriptions-item label="借用人">{{ detail.user_info?.name || detail.user_info?.username || '-' }}</el-descriptions-item>
           <el-descriptions-item label="订单状态">{{ orderStatusText(detail.status) }}</el-descriptions-item>
           <el-descriptions-item label="提交时间">{{ formatDate(detail.submit_at) }}</el-descriptions-item>
@@ -99,7 +99,7 @@
           <div class="action-row">
             <template v-if="isAdmin">
               <el-date-picker v-model="dueDate" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
-                placeholder="选择应还时间" style="width: 230px" />
+                :disabled-date="disablePastDate" placeholder="选择应还时间" style="width: 230px" />
               <el-button type="primary" :loading="acting" @click="approveOrder">审批通过</el-button>
             </template>
             <el-button type="danger" plain :loading="acting" @click="cancelOrder">取消订单</el-button>
@@ -142,7 +142,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { currentUser } from '../session'
@@ -235,6 +235,11 @@ function defaultDueDate() {
   const date = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+function disablePastDate(date: Date) {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return date.getTime() < today.getTime()
 }
 function isOverdue(dueDate: string | null, status: number) {
   return (status === 1 || status === 2) && !!dueDate && new Date(dueDate).getTime() < Date.now()
@@ -384,7 +389,15 @@ function search() {
   loadRecords()
 }
 
-onMounted(loadRecords)
+const narrow = ref(false)
+const media = window.matchMedia('(max-width: 640px)')
+const syncNarrow = () => { narrow.value = media.matches }
+onMounted(() => {
+  syncNarrow()
+  media.addEventListener('change', syncNarrow)
+  loadRecords()
+})
+onUnmounted(() => media.removeEventListener('change', syncNarrow))
 </script>
 
 <style scoped>
