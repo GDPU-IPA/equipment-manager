@@ -42,7 +42,11 @@ app.use(
   }),
 );
 
-app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
+app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
+  if (req.path.startsWith('/assets/') || path.extname(req.path)) {
+    res.status(404).json({ code: 404, msg: 'not_found', data: null });
+    return;
+  }
   res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(webDist, 'index.html'));
 });
