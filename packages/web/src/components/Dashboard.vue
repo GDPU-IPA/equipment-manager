@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   Collection,
+  DocumentChecked,
   Monitor,
   Refresh,
   Setting,
@@ -13,49 +14,77 @@ import {
 } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { currentUser } from '../session'
+import type { OrderCounts } from '../order'
 
-interface OrderCounts {
-  all: number
-  pending: number
-  borrowed: number
-  returned: number
-  cancelled: number
-}
+const EMPTY_COUNTS: OrderCounts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0 }
 
 const router = useRouter()
 const equipmentTotal = ref(0)
 const userTotal = ref(0)
 const categoryTotal = ref(0)
-const orderCounts = ref<OrderCounts>({ all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0 })
+const ownCounts = ref<OrderCounts>({ ...EMPTY_COUNTS })
+const approvalCounts = ref<OrderCounts>({ ...EMPTY_COUNTS })
 const loading = ref(false)
 const error = ref('')
 
 const isAdmin = computed(() => currentUser.value?.role === 'admin')
+const approvalPending = computed(() => isAdmin.value ? approvalCounts.value.pending : 0)
+const ownPending = computed(() => ownCounts.value.pending)
 
 const stats = computed(() => {
-  const twoLine = orderCounts.value.pending > 0
-    ? `待审批 ${orderCounts.value.pending}`
-    : orderCounts.value.borrowed > 0 ? `借出中 ${orderCounts.value.borrowed}` : ''
+  const hint = approvalPending.value > 0
+    ? `待审批 ${approvalPending.value}`
+    : ownPending.value > 0
+      ? `待审批 ${ownPending.value}`
+      : ownCounts.value.borrowed > 0 ? `借出中 ${ownCounts.value.borrowed}` : ''
+  const total = ownCounts.value.all + (isAdmin.value ? approvalCounts.value.all : 0)
   const list = [
     { key: 'equipment', label: '器材数量', value: equipmentTotal.value, icon: Monitor, hint: '' },
-    { key: 'orders', label: '借用订单', value: orderCounts.value.all, icon: Tickets, hint: twoLine },
+    { key: 'orders', label: '借用订单', value: total, icon: Tickets, hint },
   ]
   if (isAdmin.value) list.push({ key: 'users', label: '用户数量', value: userTotal.value, icon: User, hint: '' })
   list.push({ key: 'category', label: '启用分类', value: categoryTotal.value, icon: Collection, hint: '' })
   return list
 })
 
+const banner = computed(() => {
+  if (isAdmin.value && approvalPending.value > 0) {
+    return {
+      title: `有 ${approvalPending.value} 条借用申请等待审批`,
+      sub: '审批通过后立即扣减可用库存',
+      action: '去处理',
+      to: '/borrows',
+    }
+  }
+  if (ownPending.value > 0) {
+    return {
+      title: isAdmin.value ? `你有 ${ownPending.value} 条个人申请等待其他管理员审批` : `你有 ${ownPending.value} 条借用申请等待审批`,
+      sub: isAdmin.value ? '自己的申请不能自审，可在「我的借用」查看或撤回' : '管理员通过后即可领取器材',
+      action: isAdmin.value ? '查看我的借用' : '查看进度',
+      to: '/my-borrows',
+    }
+  }
+  return null
+})
+
 const quickLinks = computed(() => {
   const links = [
-    { path: '/borrows/new', label: '借用器材', desc: '挑选器材加入清单后提交申请', icon: ShoppingCart },
+    { path: '/borrows/new', label: '借用器材', desc: '挑选器材加入清单后提交申请', icon: ShoppingCart, badge: '' },
     {
-      path: '/borrows',
-      label: '借用记录',
-      desc: isAdmin.value ? '审批申请、登记归还与查看历史' : '查看申请进度与应还时间',
+      path: '/my-borrows',
+      label: '我的借用',
+      desc: '查看自己提交的申请进度与应还时间',
       icon: Tickets,
-      badge: orderCounts.value.pending > 0 ? `待审批 ${orderCounts.value.pending}` : '',
+      badge: ownPending.value > 0 ? `待审批 ${ownPending.value}` : '',
     },
     ...(isAdmin.value ? [
+      {
+        path: '/borrows',
+        label: '借用审批',
+        desc: '审批成员的申请并登记归还',
+        icon: DocumentChecked,
+        badge: approvalPending.value > 0 ? `待审批 ${approvalPending.value}` : '',
+      },
       { path: '/item', label: '器材管理', desc: '调整库存、启用或停用器材', icon: Monitor, badge: '' },
       { path: '/categories', label: '器材分类', desc: '维护分类层级与启停', icon: Collection, badge: '' },
       { path: '/users', label: '人员管理', desc: '成员资料、启停与角色调整', icon: User, badge: '' },
@@ -72,14 +101,19 @@ async function loadSummary(silent = false) {
     const users = isAdmin.value
       ? api.get<ApiResponse<PageData<unknown>>>('/user', { params: { pageSize: 1 } })
       : null
-    const [equipments, orders, categories, userResult] = await Promise.all([
+    const approvals = isAdmin.value
+      ? api.get<ApiResponse<{ counts: OrderCounts }>>('/borrows/orders', { params: { page: 1, pageSize: 1 } })
+      : null
+    const [equipments, ownOrders, categories, approvalResult, userResult] = await Promise.all([
       api.get<ApiResponse<PageData<unknown>>>('/equipments', { params: { pageSize: 1 } }),
-      api.get<ApiResponse<{ counts: OrderCounts }>>('/borrows/orders', { params: { scope: 'pending', page: 1, pageSize: 1 } }),
+      api.get<ApiResponse<{ counts: OrderCounts }>>('/borrows/orders', { params: { mine: 1, page: 1, pageSize: 1 } }),
       api.get<ApiResponse<unknown[]>>('/categories'),
+      approvals,
       users,
     ])
     equipmentTotal.value = equipments.data.data.total
-    orderCounts.value = orders.data.data.counts
+    ownCounts.value = ownOrders.data.data.counts
+    approvalCounts.value = approvalResult ? approvalResult.data.data.counts : { ...EMPTY_COUNTS }
     categoryTotal.value = categories.data.data.length
     userTotal.value = userResult ? userResult.data.data.total : 0
   } catch (reason) {
@@ -108,12 +142,12 @@ onMounted(() => loadSummary())
 
     <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
 
-    <div v-if="orderCounts.pending > 0" class="todo-banner">
+    <div v-if="banner" class="todo-banner">
       <div class="todo-text">
-        <strong>{{ isAdmin ? `有 ${orderCounts.pending} 条借用申请等待审批` : `你有 ${orderCounts.pending} 条借用申请等待审批` }}</strong>
-        <span>{{ isAdmin ? '审批通过后立即扣减可用库存' : '管理员通过后即可领取器材' }}</span>
+        <strong>{{ banner.title }}</strong>
+        <span>{{ banner.sub }}</span>
       </div>
-      <el-button type="primary" @click="router.push('/borrows')">{{ isAdmin ? '去处理' : '查看进度' }}</el-button>
+      <el-button type="primary" @click="router.push(banner.to)">{{ banner.action }}</el-button>
     </div>
 
     <div class="stat-grid" :class="{ 'cols-3': stats.length === 3 }">
