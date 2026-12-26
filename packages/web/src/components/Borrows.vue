@@ -231,6 +231,11 @@ const acting = ref(false)
 function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleString('zh-CN') : '-'
 }
+function defaultDueDate() {
+  const date = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
 function isOverdue(dueDate: string | null, status: number) {
   return (status === 1 || status === 2) && !!dueDate && new Date(dueDate).getTime() < Date.now()
 }
@@ -271,7 +276,7 @@ async function loadOrder(orderId: number) {
   try {
     const { data } = await api.get<ApiResponse<OrderDetail>>(`/borrows/${orderId}`)
     detail.value = data.data
-    dueDate.value = ''
+    dueDate.value = data.data.status === 0 ? defaultDueDate() : ''
     returnRows.value = data.data.items
       .filter(item => item.borrow_qty > item.returned_qty)
       .map(item => ({
@@ -364,7 +369,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
     const { value } = await ElMessageBox.prompt('请输入作废原因（用于审计，不可为空）', `作废流水 #${record.id}`, {
       confirmButtonText: '确认作废',
       cancelButtonText: '取消',
-      inputValidator: (input: string) => input.trim() ? true : '作废原因不能为空',
+      inputValidator: (input: string) => !input.trim() ? '作废原因不能为空' : input.trim().length > 255 ? '作废原因不能超过 255 个字符' : true,
     })
     await api.post(`/return-records/${record.id}/void`, { void_reason: String(value).trim() })
     ElMessage.success('归还流水已作废，库存与订单状态已冲正')

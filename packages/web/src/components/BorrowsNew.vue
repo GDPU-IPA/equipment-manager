@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { api, errorMessage } from '../api'
 import { Search } from '@element-plus/icons-vue'
 
@@ -92,17 +93,6 @@ const remark = ref('')
 const submitting = ref(false)
 const dialogError = ref('')
 
-const ERROR_TEXT: Record<string, string> = {
-  equipment_not_available: '该器材已停用或不存在',
-  insufficient_available_stock: '可用库存不足',
-  items_must_contain_unique_positive_quantities: '数量不合法'
-}
-
-function friendly(e: unknown) {
-  const raw = errorMessage(e)
-  return ERROR_TEXT[raw] || raw
-}
-
 function pick(row: Equipment) {
   currentId.value = row.id
   currentName.value = row.name
@@ -131,9 +121,10 @@ async function submitBorrow() {
       remark: remark.value.trim() || undefined
     })
     dialogVisible.value = false
+    ElMessage.success('借用申请已提交，等待管理员审批')
     router.push('/borrows')
   } catch (e) {
-    dialogError.value = friendly(e)
+    dialogError.value = errorMessage(e)
   } finally {
     submitting.value = false
   }

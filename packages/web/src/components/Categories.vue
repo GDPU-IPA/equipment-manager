@@ -58,6 +58,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse } from '../api'
 
 interface Category {
@@ -75,13 +76,6 @@ interface CategoryForm {
   icon: string
 }
 
-const ERROR_TEXT: Record<string, string> = {
-  category_name_already_exists_under_parent: '同一父分类下名称已存在',
-  invalid_parent_category: '父分类不合法或会形成循环',
-  category_has_active_items_or_children: '该分类下仍有启用器材或子分类，请先停用它们',
-  parent_category_not_found: '父分类不存在或已停用',
-}
-
 const categories = ref<Category[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -96,10 +90,6 @@ const parentOptions = computed(() => [
   ...categories.value.filter(item => item.id !== editingId.value),
 ])
 
-function friendly(reason: unknown) {
-  const raw = errorMessage(reason)
-  return ERROR_TEXT[raw] || raw
-}
 function parentName(parentId: number) {
   return parentId === 0 ? '顶级分类' : categories.value.find(item => item.id === parentId)?.name || `#${parentId}`
 }
@@ -157,7 +147,7 @@ async function save() {
     dialogVisible.value = false
     await loadCategories()
   } catch (reason) {
-    formError.value = friendly(reason)
+    formError.value = errorMessage(reason)
   } finally {
     saving.value = false
   }
@@ -165,6 +155,15 @@ async function save() {
 
 async function toggleStatus(row: Category) {
   error.value = ''
+  try {
+    await ElMessageBox.confirm(`确定停用分类「${row.name}」吗？停用后不会再出现在分类选择中。`, '停用分类', {
+      confirmButtonText: '停用',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
   try {
     await api.patch(`/categories/${row.id}/status`, { status: 0 })
     await loadCategories()
