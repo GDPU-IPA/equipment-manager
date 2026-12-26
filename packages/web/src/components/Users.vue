@@ -77,7 +77,9 @@ function contactLine(user: UserRecord) {
   return parts.join(' · ') || '未填写联系方式'
 }
 
+let usersReq = 0
 async function loadUsers(silent = false) {
+  const req = ++usersReq
   if (!silent) loading.value = true
   if (!silent) error.value = ''
   try {
@@ -89,16 +91,18 @@ async function loadUsers(silent = false) {
         status: statusFilter.value,
       },
     })
+    if (req !== usersReq) return
     users.value = data.data.list
     total.value = data.data.total
   } catch (reason) {
+    if (req !== usersReq) return
     if (!silent) {
       error.value = errorMessage(reason)
       users.value = []
       total.value = 0
     }
   } finally {
-    if (!silent) loading.value = false
+    if (req === usersReq && !silent) loading.value = false
   }
 }
 
@@ -202,6 +206,9 @@ async function saveProfile() {
     })
     ElMessage.success(`已修改 ${displayName(managing.value)} 的用户信息`)
     managing.value = data.data
+    if (managing.value.id === currentUser.value?.id) {
+      currentUser.value = data.data
+    }
     drawerVisible.value = false
     await loadUsers(true)
   } catch (reason) {
@@ -241,6 +248,12 @@ async function saveRole() {
   formError.value = ''
   if (managing.value.id === currentUser.value?.id && selectedRole.value !== 'admin') {
     formError.value = '不能取消自己的管理员权限'
+    return
+  }
+  const currentRole = managing.value.role === 'admin' ? 'admin' : 'user'
+  if (selectedRole.value === currentRole) {
+    ElMessage.info('用户类型没有变化')
+    drawerVisible.value = false
     return
   }
   saving.value = true
