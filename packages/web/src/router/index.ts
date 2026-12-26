@@ -31,8 +31,8 @@ router.afterEach(to => {
     if (prefetched || to.meta.layout === 'auth') return
     prefetched = true
     const paths = currentUser.value?.role === 'admin'
-        ? ['/borrows', '/borrows/new', '/item', '/categories', '/users', '/account']
-        : ['/borrows', '/borrows/new', '/account']
+        ? ['/borrows', '/my-borrows', '/borrows/new', '/item', '/categories', '/users', '/account']
+        : ['/my-borrows', '/borrows/new', '/account']
     const preload = () => paths.forEach(prefetchRoute)
     window.setTimeout(() => {
         if (typeof window.requestIdleCallback === 'function') {
@@ -73,7 +73,9 @@ router.beforeEach(async (to, from) => {
             throw error
         }
     }
+    if (to.path === '/borrows' && to.query.mine === '1') return '/my-borrows'
     if (to.meta.admin && user.role !== 'admin') {
+        if (to.path === '/borrows') return '/my-borrows'
         ElMessage.warning('该页面仅管理员可访问')
         return '/'
     }

@@ -213,7 +213,7 @@ function continueBorrow() {
 }
 
 function viewMyBorrows() {
-  router.push({ path: '/borrows', query: isAdmin.value ? { mine: '1' } : undefined })
+  router.push('/my-borrows')
 }
 
 onMounted(() => {
@@ -229,7 +229,7 @@ onMounted(() => {
         <h1>器材借用</h1>
         <p>把需要的器材加入清单，一次提交，等管理员审批后领取</p>
       </div>
-      <el-button @click="router.push('/borrows')">借用记录</el-button>
+      <el-button @click="router.push('/my-borrows')">我的借用</el-button>
     </div>
 
     <template v-if="submitted">
@@ -257,7 +257,7 @@ onMounted(() => {
         </div>
         <div class="result-actions">
           <el-button @click="continueBorrow">继续借用</el-button>
-          <el-button type="primary" @click="viewMyBorrows">{{ isAdmin ? '查看我的申请' : '查看借用进度' }}</el-button>
+          <el-button type="primary" @click="viewMyBorrows">{{ isAdmin ? '查看我的借用' : '查看借用进度' }}</el-button>
         </div>
       </section>
     </template>

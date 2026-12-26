@@ -8,6 +8,7 @@ import { prefetchRoute } from './router'
 import axios from 'axios'
 import {
   Collection,
+  DocumentChecked,
   Expand,
   House,
   Monitor,
@@ -39,13 +40,21 @@ const menuGroups = computed(() => {
     {
       label: '器材',
       items: [
-        ...(admin ? [{ path: '/item', label: '器材管理', icon: Monitor }] : []),
         { path: '/borrows/new', label: '器材借用', icon: ShoppingCart },
-        { path: '/borrows', label: '借用记录', icon: Tickets },
-        ...(admin ? [{ path: '/categories', label: '器材分类', icon: Collection }] : []),
+        { path: '/my-borrows', label: '我的借用', icon: Tickets },
+        ...(admin ? [
+          { path: '/item', label: '器材管理', icon: Monitor },
+          { path: '/categories', label: '器材分类', icon: Collection },
+        ] : []),
       ],
     },
-    ...(admin ? [{ label: '管理', items: [{ path: '/users', label: '人员管理', icon: User }] }] : []),
+    ...(admin ? [{
+      label: '管理',
+      items: [
+        { path: '/borrows', label: '借用审批', icon: DocumentChecked },
+        { path: '/users', label: '人员管理', icon: User },
+      ],
+    }] : []),
     { label: '个人', items: [{ path: '/account', label: '账号信息', icon: Setting }] },
   ]
 })
