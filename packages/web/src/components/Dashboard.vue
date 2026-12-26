@@ -56,7 +56,7 @@ const quickLinks = computed(() => {
       badge: orderCounts.value.pending > 0 ? `待审批 ${orderCounts.value.pending}` : '',
     },
     ...(isAdmin.value ? [
-      { path: '/item', label: '设备中心', desc: '调整库存、启用或停用器材', icon: Monitor, badge: '' },
+      { path: '/item', label: '器材管理', desc: '调整库存、启用或停用器材', icon: Monitor, badge: '' },
       { path: '/categories', label: '器材分类', desc: '维护分类层级与启停', icon: Collection, badge: '' },
       { path: '/users', label: '人员管理', desc: '成员资料、启停与角色调整', icon: User, badge: '' },
     ] : []),
@@ -116,7 +116,7 @@ onMounted(() => loadSummary())
       <el-button type="primary" @click="router.push('/borrows')">{{ isAdmin ? '去处理' : '查看进度' }}</el-button>
     </div>
 
-    <div class="stat-grid">
+    <div class="stat-grid" :class="{ 'cols-3': stats.length === 3 }">
       <div v-for="stat in stats" :key="stat.key" class="stat-card">
         <div class="stat-icon"><el-icon :size="20"><component :is="stat.icon" /></el-icon></div>
         <div class="stat-info">
@@ -177,6 +177,10 @@ onMounted(() => loadSummary())
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 16px;
+}
+
+.stat-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .stat-card {
@@ -298,7 +302,8 @@ onMounted(() => loadSummary())
 }
 
 @media (max-width: 1100px) {
-  .stat-grid {
+  .stat-grid,
+  .stat-grid.cols-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
