@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, errorMessage } from './api'
 import { clearSession, currentUser } from './session'
+import { prefetchRoute } from './router'
 import axios from 'axios'
 import {
   Collection,
@@ -86,7 +87,8 @@ async function logout() {
         <el-menu router :default-active="$route.path" class="side-menu">
           <template v-for="group in menuGroups" :key="group.label">
             <p class="menu-label">{{ group.label }}</p>
-            <el-menu-item v-for="item in group.items" :key="item.path" :index="item.path">
+            <el-menu-item v-for="item in group.items" :key="item.path" :index="item.path"
+              @mouseenter="prefetchRoute(item.path)" @touchstart.passive="prefetchRoute(item.path)">
               <el-icon><component :is="item.icon" /></el-icon>
               <span>{{ item.label }}</span>
             </el-menu-item>
