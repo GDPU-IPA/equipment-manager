@@ -165,7 +165,7 @@ router.get('/orders', async (req: Request, res: Response) => {
   const mineOnly = req.query.mine === '1';
   const userId = Number(user.sub);
   const userWhere: PrismaTypes.BorrowOrderWhereInput =
-    user.role === 'admin' && !mineOnly ? { user_id: { not: userId } } : { user_id: userId };
+    user.role === 'admin' && !mineOnly ? {} : { user_id: userId };
 
   const grouped = await prisma.borrowOrder.groupBy({
     by: ['status'],
@@ -338,9 +338,6 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
         include: { order_items: true },
       });
       if (!order) throw new BorrowOperationError(404, 404, 'borrow_not_found');
-      if (order.user_id === adminId) {
-        throw new BorrowOperationError(403, 403, 'cannot_approve_own_borrow');
-      }
       if (order.status !== 0) throw new BorrowOperationError(409, 409, 'borrow_is_not_pending');
 
       const itemIds = order.order_items.map((line) => line.item_id);
