@@ -16,10 +16,14 @@ const webDist = path.resolve(
 app.use(cors());
 app.use(express.json());
 
-// app.get('/api/health', async (_req, res) => {
-//   await prisma.$queryRaw`SELECT 1`;
-//   res.json({ code: 200, msg: 'success', data: { status: 'ok', dbConnected: true } });
-// });
+app.get('/api/health', async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ code: 200, msg: 'success', data: { status: 'ok', dbConnected: true } });
+  } catch {
+    res.status(503).json({ code: 503, msg: 'database_unavailable', data: { status: 'degraded', dbConnected: false } });
+  }
+});
 
 app.use('/api', apiRouter);
 
