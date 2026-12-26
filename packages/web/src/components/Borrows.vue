@@ -133,7 +133,7 @@
           </el-table>
           <div class="action-row">
             <el-button type="primary" :loading="acting" @click="submitReturn">确认归还</el-button>
-            <span class="void-hint">损坏器材不计入可用库存，需线下处理赔偿</span>
+            <span class="void-hint">损坏器材会核减总库存，需线下处理赔偿</span>
           </div>
         </template>
       </template>

@@ -58,7 +58,7 @@
 | name            | VARCHAR(100) | NOT NULL                                | -                 | 物料名称                |
 | category_id     | INT       | FK (fk_item_category_id)NOT NULL, Index | NULL              | 关联 item_category.id |
 | description     | TEXT         | NULL                                    | NULL              | 规格型号/详细描述           |
-| total_stock     | INT          | NOT NULL                                | 0                 | 总库存数量（物理总数）         |
+| total_stock     | INT          | NOT NULL                                | 0                 | 在册完好资产总数（损坏归还会核减）         |
 | available_stock | INT          | NOT NULL                                | 0                 | 当前可用库存              |
 | status          | TINYINT      | NOT NULL                                | 1                 | 状态：1-正常，0-报废/停用     |
 | created_at      | DATETIME     | NOT NULL                                | CURRENT_TIMESTAMP | 创建时间                |
@@ -368,7 +368,7 @@ COMMENT ON COLUMN item.id IS '物料唯一标识';
 COMMENT ON COLUMN item.name IS '物料名称';
 COMMENT ON COLUMN item.category_id IS '关联 item_category.id';
 COMMENT ON COLUMN item.description IS '规格型号/详细描述';
-COMMENT ON COLUMN item.total_stock IS '总库存数量（物理总数）';
+COMMENT ON COLUMN item.total_stock IS '在册完好资产总数（损坏归还会核减）';
 COMMENT ON COLUMN item.available_stock IS '当前可用库存';
 COMMENT ON COLUMN item.status IS '状态：1-正常，0-报废/停用';
 COMMENT ON COLUMN item.created_at IS '创建时间';

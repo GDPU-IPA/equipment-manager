@@ -37,7 +37,12 @@ router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
         throw new BorrowOperationError(409, 409, 'return_record_cannot_be_reversed');
       }
 
-      if (record.item_condition !== 3) {
+      if (record.item_condition === 3) {
+        await tx.item.update({
+          where: { id: record.item_id },
+          data: { total_stock: { increment: record.return_qty } },
+        });
+      } else {
         const stock = await tx.item.updateMany({
           where: { id: record.item_id, available_stock: { gte: record.return_qty } },
           data: { available_stock: { decrement: record.return_qty } },
