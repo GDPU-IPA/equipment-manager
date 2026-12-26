@@ -162,8 +162,9 @@ router.get('/orders', async (req: Request, res: Response) => {
   }
 
   const user = (req as AuthenticatedRequest).user;
+  const mineOnly = req.query.mine === '1';
   const userWhere: PrismaTypes.BorrowOrderWhereInput =
-    user.role === 'admin' ? {} : { user_id: Number(user.sub) };
+    user.role === 'admin' && !mineOnly ? {} : { user_id: Number(user.sub) };
 
   const grouped = await prisma.borrowOrder.groupBy({
     by: ['status'],
@@ -214,6 +215,7 @@ router.get('/orders', async (req: Request, res: Response) => {
       : '';
     return {
       id: order.id,
+      user_id: order.user_id,
       status: order.status,
       submit_at: order.submit_at,
       confirm_at: order.confirm_at,
