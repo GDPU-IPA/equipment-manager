@@ -2,7 +2,17 @@ import type { NextFunction, Request, Response } from 'express';
 import { prisma } from '../db.js';
 import { verifyToken, type SessionClaims } from './token.js';
 
-export type AuthenticatedRequest = Request & { user: SessionClaims; authToken: string };
+export interface AuthUser {
+  id: number;
+  username: string;
+  role: string;
+  profile: unknown;
+  status: number;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export type AuthenticatedRequest = Request & { user: SessionClaims; authUser: AuthUser; authToken: string };
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   const authorization = req.header('authorization') ?? '';
@@ -17,7 +27,15 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
   const user = await prisma.user.findUnique({
     where: { id: Number(claims.sub) },
-    select: { role: true, status: true },
+    select: {
+      id: true,
+      username: true,
+      role: true,
+      profile: true,
+      status: true,
+      created_at: true,
+      updated_at: true,
+    },
   });
   if (!user || user.status !== 1) {
     res.status(401).json({ code: 401, msg: 'user_not_active', data: null });
@@ -25,6 +43,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   }
 
   (req as AuthenticatedRequest).user = { ...claims, role: user.role };
+  (req as AuthenticatedRequest).authUser = user;
   (req as AuthenticatedRequest).authToken = token;
   next();
 }

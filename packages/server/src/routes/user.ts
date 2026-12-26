@@ -83,14 +83,8 @@ export async function registerUser(req: Request, res: Response) {
   }
 }
 
-router.get('/me', async (req: Request, res: Response) => {
-  const userId = Number((req as AuthenticatedRequest).user.sub);
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: userSelect });
-  if (!user || user.status !== 1) {
-    res.status(401).json({ code: 401, msg: 'user_not_active', data: null });
-    return;
-  }
-  res.json({ code: 200, msg: 'success', data: user });
+router.get('/me', (req: Request, res: Response) => {
+  res.json({ code: 200, msg: 'success', data: (req as AuthenticatedRequest).authUser });
 });
 
 router.patch('/me', async (req: Request, res: Response) => {

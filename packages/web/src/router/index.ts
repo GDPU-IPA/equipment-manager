@@ -4,6 +4,7 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { errorMessage } from '../api'
 import { clearSession, currentUser, loadCurrentUser } from '../session'
+import { finishProgress, startProgress } from '../progress'
 
 
 const router = createRouter({
@@ -11,7 +12,42 @@ const router = createRouter({
     routes,
 })
 
-router.beforeEach(async to => {
+type RouteLoader = () => Promise<unknown>
+
+export function prefetchRoute(path: string) {
+    for (const record of router.resolve(path).matched) {
+        for (const component of Object.values(record.components ?? {})) {
+            if (typeof component === 'function') {
+                void (component as RouteLoader)().catch(() => {})
+            }
+        }
+    }
+}
+
+let prefetched = false
+
+router.afterEach(to => {
+    finishProgress()
+    if (prefetched || to.meta.layout === 'auth') return
+    prefetched = true
+    const paths = currentUser.value?.role === 'admin'
+        ? ['/borrows', '/borrows/new', '/item', '/categories', '/users', '/account']
+        : ['/borrows', '/borrows/new', '/account']
+    const preload = () => paths.forEach(prefetchRoute)
+    window.setTimeout(() => {
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(preload, { timeout: 2000 })
+        } else {
+            preload()
+        }
+    }, 1500)
+})
+
+router.onError(finishProgress)
+
+router.beforeEach(async (to, from) => {
+    if (to.path !== from.path) startProgress()
+    prefetchRoute(to.fullPath)
     if (to.meta.layout === 'auth') return true
     if (!localStorage.getItem('token')) return '/login'
     let user = currentUser.value
