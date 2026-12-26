@@ -6,7 +6,7 @@ import { currentUser } from '../session'
 
 interface Category { id: number; name: string }
 interface Item { id: number; name: string; category_id: number; description: string | null; total_stock: number; available_stock: number; status: number; category?: Category }
-interface ItemForm { name: string; category_id?: number; description: string; total_stock: number; available_stock?: number; status: number }
+interface ItemForm { name: string; category_id?: number; description: string; total_stock: number; status: number }
 
 const items = ref<Item[]>([])
 const categories = ref<Category[]>([])
@@ -95,7 +95,7 @@ function openEdit(item: Item) {
   borrowedStock.value = item.total_stock - item.available_stock
   formError.value = ''
   editingId.value = item.id
-  form.value = { name: item.name, category_id: item.category_id, description: item.description || '', total_stock: item.total_stock, available_stock: item.available_stock, status: item.status }
+  form.value = { name: item.name, category_id: item.category_id, description: item.description || '', total_stock: item.total_stock, status: item.status }
   dialogVisible.value = true
 }
 
