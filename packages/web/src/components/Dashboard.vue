@@ -57,16 +57,7 @@ onMounted(loadSummary)
         <el-button @click="$router.push('/borrows')">借用记录</el-button>
         <el-button @click="$router.push('/categories')">查看分类</el-button>
         <el-button @click="$router.push('/account')">账号信息</el-button>
-        <el-button @click="$router.push('/announcement')" v-if="currentUser?.role === 'admin'">发布公告</el-button>
-
       </el-space>
-    </el-card>
-    <h2 style="margin-left: 11px;">公告</h2>
-    <el-card shadow="never" style="margin-top: 2vh;">
-      测试
-
-
-
     </el-card>
   </div>
 </template>
