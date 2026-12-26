@@ -42,7 +42,7 @@
       layout="total, sizes, prev, pager, next" @current-change="loadRecords" @size-change="search" />
   </el-card>
 
-  <el-dialog v-model="detailVisible" :title="`订单 #${detail?.id ?? ''} 详情`" width="min(780px, 94vw)">
+  <el-dialog v-model="detailVisible" :title="`订单 #${detail?.id ?? ''} 详情`" width="min(960px, 96vw)">
     <div v-loading="detailLoading">
       <el-alert v-if="detailError" :title="detailError" type="error" show-icon class="message" />
       <template v-if="detail">
