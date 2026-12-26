@@ -1,170 +1,37 @@
-<template>
-  <el-card shadow="never">
-    <template #header><strong>借用记录</strong></template>
-    <el-form inline class="filters">
-      <el-form-item label="订单状态">
-        <el-select v-model="status" clearable placeholder="全部" style="width: 140px" @change="search">
-          <el-option v-for="(label, value) in ORDER_STATUS" :key="value" :label="label" :value="Number(value)" />
-        </el-select>
-      </el-form-item>
-      <el-form-item><el-button type="primary" @click="search">查询</el-button></el-form-item>
-    </el-form>
-    <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
-    <el-table v-loading="loading" :data="records" stripe empty-text="暂无借用记录">
-      <el-table-column prop="id" label="明细编号" width="100" />
-      <el-table-column prop="order_id" label="订单编号" width="100" />
-      <el-table-column prop="item.name" label="器材名称" min-width="150" />
-      <el-table-column prop="borrow_qty" label="借用数量" width="90" />
-      <el-table-column prop="returned_qty" label="已还数量" width="90" />
-      <el-table-column label="明细状态" width="110">
-        <template #default="{ row }"><el-tag>{{ lineStatusText(row.status) }}</el-tag></template>
-      </el-table-column>
-      <el-table-column label="订单状态" width="110">
-        <template #default="{ row }"><el-tag :type="row.order.status === 3 ? 'success' : row.order.status === 4 ? 'info' : 'warning'">
-          {{ orderStatusText(row.order.status) }}</el-tag></template>
-      </el-table-column>
-      <el-table-column label="应还时间" width="190">
-        <template #default="{ row }">
-          {{ formatDate(row.order.due_date) }}
-          <el-tag v-if="isOverdue(row.order.due_date, row.order.status)" type="danger" size="small" class="overdue-tag">已逾期</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="创建时间" width="170">
-        <template #default="{ row }">{{ formatDate(row.created_at) }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="90" fixed="right">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="openOrder(row.order_id)">{{ isAdmin ? '管理' : '详情' }}</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-    <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total" :page-sizes="[10, 20, 50]"
-      layout="total, sizes, prev, pager, next" @current-change="loadRecords" @size-change="search" />
-  </el-card>
-
-  <el-dialog v-model="detailVisible" :title="`订单 #${detail?.id ?? ''} 详情`" width="min(960px, 96vw)">
-    <div v-loading="detailLoading">
-      <el-alert v-if="detailError" :title="detailError" type="error" show-icon class="message" />
-      <template v-if="detail">
-        <el-descriptions :column="narrow ? 1 : 2" border size="small">
-          <el-descriptions-item label="借用人">{{ detail.user_info?.name || detail.user_info?.username || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="订单状态">{{ orderStatusText(detail.status) }}</el-descriptions-item>
-          <el-descriptions-item label="提交时间">{{ formatDate(detail.submit_at) }}</el-descriptions-item>
-          <el-descriptions-item label="应还时间">
-            {{ formatDate(detail.due_date) }}
-            <el-tag v-if="isOverdue(detail.due_date, detail.status)" type="danger" size="small" class="overdue-tag">已逾期</el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="审批管理员">{{ detail.admin_info?.name || detail.admin_info?.username || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="备注">{{ detail.remark || '-' }}</el-descriptions-item>
-        </el-descriptions>
-
-        <h4 class="section-title">器材明细</h4>
-        <el-table :data="detail.items" size="small" border>
-          <el-table-column prop="item_name" label="器材" min-width="140" />
-          <el-table-column prop="borrow_qty" label="借出" width="70" align="center" />
-          <el-table-column prop="returned_qty" label="已还" width="70" align="center" />
-          <el-table-column label="明细状态" width="110" align="center">
-            <template #default="{ row }">{{ row.status_text }}</template>
-          </el-table-column>
-        </el-table>
-
-        <h4 class="section-title">归还流水</h4>
-        <el-table :data="detail.return_records" size="small" border empty-text="暂无归还流水">
-          <el-table-column prop="id" label="流水号" width="80" />
-          <el-table-column label="器材" min-width="120">
-            <template #default="{ row }">{{ itemName(row.item_id) }}</template>
-          </el-table-column>
-          <el-table-column prop="return_qty" label="数量" width="70" align="center" />
-          <el-table-column label="状况" width="80" align="center">
-            <template #default="{ row }">{{ conditionText(row.item_condition) }}</template>
-          </el-table-column>
-          <el-table-column prop="remark" label="备注" min-width="120" show-overflow-tooltip />
-          <el-table-column label="登记时间" width="160">
-            <template #default="{ row }">{{ formatDate(row.return_at) }}</template>
-          </el-table-column>
-          <el-table-column label="状态" width="90" align="center">
-            <template #default="{ row }"><el-tag :type="row.is_void ? 'info' : 'success'">
-              {{ row.is_void ? '已作废' : '有效' }}</el-tag></template>
-          </el-table-column>
-          <el-table-column v-if="isAdmin" label="操作" width="80" align="center">
-            <template #default="{ row }">
-              <el-button v-if="!row.is_void" link type="danger" @click="voidRecord(row)">作废</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-        <p v-if="voidReasons.length" class="void-hint">作废原因：{{ voidReasons.join('；') }}</p>
-
-        <template v-if="detail.status === 0">
-          <h4 class="section-title">审批 / 取消</h4>
-          <div class="action-row">
-            <template v-if="isAdmin">
-              <el-date-picker v-model="dueDate" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
-                :disabled-date="disablePastDate" placeholder="选择应还时间" style="width: 230px" />
-              <el-button type="primary" :loading="acting" @click="approveOrder">审批通过</el-button>
-            </template>
-            <el-button type="danger" plain :loading="acting" @click="cancelOrder">取消订单</el-button>
-          </div>
-        </template>
-
-        <template v-if="isAdmin && (detail.status === 1 || detail.status === 2)">
-          <h4 class="section-title">登记归还</h4>
-          <el-table :data="returnRows" size="small" border>
-            <el-table-column prop="item_name" label="器材" min-width="140" />
-            <el-table-column label="未还" width="70" align="center">
-              <template #default="{ row }">{{ row.remaining }}</template>
-            </el-table-column>
-            <el-table-column label="本次归还" width="130" align="center">
-              <template #default="{ row }">
-                <el-input-number v-model="row.return_qty" :min="0" :max="row.remaining" :precision="0" size="small" />
-              </template>
-            </el-table-column>
-            <el-table-column label="状况" width="120" align="center">
-              <template #default="{ row }">
-                <el-select v-model="row.item_condition" size="small" style="width: 100px">
-                  <el-option label="完好" :value="1" />
-                  <el-option label="磨损" :value="2" />
-                  <el-option label="损坏" :value="3" />
-                </el-select>
-              </template>
-            </el-table-column>
-            <el-table-column label="备注" min-width="140">
-              <template #default="{ row }"><el-input v-model="row.remark" size="small" maxlength="255" placeholder="选填" /></template>
-            </el-table-column>
-          </el-table>
-          <div class="action-row">
-            <el-button type="primary" :loading="acting" @click="submitReturn">确认归还</el-button>
-            <span class="void-hint">损坏器材会核减总库存，需线下处理赔偿</span>
-          </div>
-        </template>
-      </template>
-    </div>
-  </el-dialog>
-</template>
-
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { api, errorMessage, type ApiResponse, type PageData } from '../api'
+import { Refresh, Tickets } from '@element-plus/icons-vue'
+import { api, errorMessage, type ApiResponse } from '../api'
 import { currentUser } from '../session'
 
-const ORDER_STATUS: Record<number, string> = {
-  0: '待审批', 1: '借用中', 2: '部分归还', 3: '已结清', 4: '已取消',
-}
-const LINE_STATUS: Record<number, string> = {
-  1: '未还完', 2: '已还清', 3: '损坏/遗失',
-}
-const CONDITION: Record<number, string> = { 1: '完好', 2: '磨损', 3: '损坏' }
-
-interface BorrowRecord {
+interface OrderSummary {
   id: number
-  order_id: number
-  item_id: number
-  borrow_qty: number
-  returned_qty: number
   status: number
-  created_at: string
-  order: { id: number; status: number; due_date: string | null }
-  item: { id: number; name: string }
+  submit_at: string
+  confirm_at: string | null
+  due_date: string | null
+  remark: string | null
+  username: string
+  user_name: string
+  items: Array<{ item_id: number; item_name: string; borrow_qty: number; returned_qty: number }>
+}
+
+interface OrderCounts {
+  all: number
+  pending: number
+  borrowed: number
+  returned: number
+  cancelled: number
+}
+
+interface OrderListData {
+  list: OrderSummary[]
+  page: number
+  pageSize: number
+  total: number
+  scope: Scope
+  counts: OrderCounts
 }
 
 interface OrderDetail {
@@ -206,92 +73,231 @@ interface ReturnRow {
   remark: string
 }
 
+type Scope = 'all' | 'pending' | 'borrowed' | 'returned' | 'cancelled'
+
+const ORDER_STATUS: Record<number, string> = {
+  0: '待审批', 1: '借用中', 2: '部分归还', 3: '已结清', 4: '已取消',
+}
+const CONDITION: Record<number, string> = { 1: '完好', 2: '磨损', 3: '损坏' }
+const SCOPES: Array<{ key: Scope; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: 'pending', label: '待审批' },
+  { key: 'borrowed', label: '借出中' },
+  { key: 'returned', label: '已结清' },
+  { key: 'cancelled', label: '已取消' },
+]
+const QUICK_DUES = [1, 3, 7, 14]
+
 const isAdmin = computed(() => currentUser.value?.role === 'admin')
-const voidReasons = computed(() =>
-  (detail.value?.return_records ?? [])
-    .filter(record => record.is_void && record.void_reason)
-    .map(record => `#${record.id} ${record.void_reason}`),
-)
-const records = ref<BorrowRecord[]>([])
+const scope = ref<Scope>('all')
+const scopeChosen = ref(false)
+const counts = ref<OrderCounts>({ all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0 })
+const orders = ref<OrderSummary[]>([])
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const total = ref(0)
-const status = ref<number | undefined>()
 const loading = ref(false)
 const error = ref('')
 
-const detailVisible = ref(false)
-const detailLoading = ref(false)
-const detailError = ref('')
-const detail = ref<OrderDetail | null>(null)
-const dueDate = ref('')
-const returnRows = ref<ReturnRow[]>([])
-const acting = ref(false)
+const emptyText = computed(() => {
+  if (scope.value === 'pending') return '没有等待审批的申请'
+  if (scope.value === 'borrowed') return '当前没有借出中的订单'
+  if (scope.value === 'returned') return '还没有已结清的订单'
+  if (scope.value === 'cancelled') return '没有已取消的订单'
+  return isAdmin.value ? '还没有借用记录' : '你还没有借用记录，去借用器材吧'
+})
 
-function formatDate(value: string | null) {
-  return value ? new Date(value).toLocaleString('zh-CN') : '-'
+function pad(value: number) {
+  return String(value).padStart(2, '0')
 }
-function defaultDueDate() {
-  const date = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-  const pad = (value: number) => String(value).padStart(2, '0')
+
+function formatShort(value: string | null) {
+  if (!value) return '-'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '-'
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function relativeTime(value: string) {
+  const diff = Date.now() - new Date(value).getTime()
+  if (diff < 60_000) return '刚刚'
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
+  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`
+  return formatShort(value)
+}
+
+function isOrderOverdue(order: { due_date: string | null; status: number }) {
+  return (order.status === 1 || order.status === 2)
+    && !!order.due_date && new Date(order.due_date).getTime() < Date.now()
+}
+
+function overdueText(dueDate: string | null) {
+  if (!dueDate) return '已逾期'
+  const days = Math.floor((Date.now() - new Date(dueDate).getTime()) / 86_400_000)
+  return days >= 1 ? `已逾期 ${days} 天` : '已逾期'
+}
+
+function orderStatusText(value: number) {
+  return ORDER_STATUS[value] || `状态 ${value}`
+}
+
+function statusTagType(value: number): 'warning' | 'primary' | 'success' | 'info' | 'danger' {
+  if (value === 0) return 'warning'
+  if (value === 1 || value === 2) return 'primary'
+  if (value === 3) return 'success'
+  return 'info'
+}
+
+function conditionText(value: number) {
+  return CONDITION[value] || `状态 ${value}`
+}
+
+function conditionTagType(value: number): 'success' | 'warning' | 'danger' {
+  if (value === 1) return 'success'
+  if (value === 2) return 'warning'
+  return 'danger'
+}
+
+function dueAfterDays(days: number) {
+  const date = new Date(Date.now() + days * 86_400_000)
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
+
 function disablePastDate(date: Date) {
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   return date.getTime() < today.getTime()
 }
-function isOverdue(dueDate: string | null, status: number) {
-  return (status === 1 || status === 2) && !!dueDate && new Date(dueDate).getTime() < Date.now()
+
+async function loadOrders(silent = false) {
+  if (!silent) loading.value = true
+  if (!silent) error.value = ''
+  try {
+    const { data } = await api.get<ApiResponse<OrderListData>>('/borrows/orders', {
+      params: {
+        page: page.value,
+        pageSize: pageSize.value,
+        scope: scopeChosen.value ? scope.value : undefined,
+      },
+    })
+    const result = data.data
+    orders.value = result.list
+    total.value = result.total
+    counts.value = result.counts
+    scope.value = result.scope
+  } catch (reason) {
+    if (!silent) {
+      error.value = errorMessage(reason)
+      orders.value = []
+      total.value = 0
+    }
+  } finally {
+    if (!silent) loading.value = false
+  }
 }
-function orderStatusText(value: number) {
-  return ORDER_STATUS[value] || `状态 ${value}`
+
+function selectScope(next: Scope) {
+  scopeChosen.value = true
+  scope.value = next
+  page.value = 1
+  approveId.value = null
+  loadOrders()
 }
-function lineStatusText(value: number) {
-  return LINE_STATUS[value] || `状态 ${value}`
+
+function handleSizeChange() {
+  page.value = 1
+  loadOrders()
 }
-function conditionText(value: number) {
-  return CONDITION[value] || `状态 ${value}`
+
+// 审批通过（行内展开）
+const approveId = ref<number | null>(null)
+const approveDue = ref('')
+const quickDueDays = ref<number | null>(7)
+const approving = ref(false)
+
+function toggleApprove(order: OrderSummary) {
+  if (approveId.value === order.id) {
+    approveId.value = null
+    return
+  }
+  approveId.value = order.id
+  quickDueDays.value = 7
+  approveDue.value = dueAfterDays(7)
 }
+
+function pickQuickDue(days: number) {
+  quickDueDays.value = days
+  approveDue.value = dueAfterDays(days)
+}
+
+function closeApprove() {
+  if (approving.value) return
+  approveId.value = null
+}
+
+async function confirmApprove(order: OrderSummary) {
+  if (approving.value) return
+  if (!approveDue.value) {
+    ElMessage.warning('请选择应还时间')
+    return
+  }
+  approving.value = true
+  try {
+    await api.patch(`/borrows/${order.id}/approve`, { due_date: approveDue.value })
+    ElMessage.success('审批通过，库存已扣减')
+    approveId.value = null
+    await loadOrders(true)
+  } catch (reason) {
+    ElMessage.error(errorMessage(reason))
+  } finally {
+    approving.value = false
+  }
+}
+
+const cancellingId = ref<number | null>(null)
+async function cancelOrder(order: OrderSummary) {
+  if (cancellingId.value) return
+  const adminText = `确定取消订单 #${order.id}（${order.user_name}）吗？`
+  const userText = `确定撤回订单 #${order.id} 的借用申请吗？`
+  try {
+    await ElMessageBox.confirm(isAdmin.value ? adminText : userText, isAdmin.value ? '取消订单' : '撤回申请', {
+      confirmButtonText: isAdmin.value ? '取消订单' : '撤回申请',
+      cancelButtonText: '再想想',
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  cancellingId.value = order.id
+  try {
+    await api.patch(`/borrows/${order.id}/cancel`)
+    ElMessage.success(isAdmin.value ? '订单已取消' : '申请已撤回')
+    if (approveId.value === order.id) approveId.value = null
+    await loadOrders(true)
+  } catch (reason) {
+    ElMessage.error(errorMessage(reason))
+  } finally {
+    cancellingId.value = null
+  }
+}
+
+// 详情抽屉
+const detailVisible = ref(false)
+const detailLoading = ref(false)
+const detailError = ref('')
+const detail = ref<OrderDetail | null>(null)
+
 function itemName(itemId: number) {
   return detail.value?.items.find(item => item.item_id === itemId)?.item_name || `#${itemId}`
 }
 
-async function loadRecords() {
-  loading.value = true
-  error.value = ''
-  try {
-    const { data } = await api.get<ApiResponse<PageData<BorrowRecord>>>('/borrows', {
-      params: { page: page.value, pageSize: pageSize.value, status: status.value },
-    })
-    records.value = data.data.list
-    total.value = data.data.total
-  } catch (reason) {
-    error.value = errorMessage(reason)
-    records.value = []
-    total.value = 0
-  } finally {
-    loading.value = false
-  }
-}
-
-async function loadOrder(orderId: number) {
+async function loadDetail(orderId: number) {
   detailLoading.value = true
   detailError.value = ''
   try {
     const { data } = await api.get<ApiResponse<OrderDetail>>(`/borrows/${orderId}`)
     detail.value = data.data
-    dueDate.value = data.data.status === 0 ? defaultDueDate() : ''
-    returnRows.value = data.data.items
-      .filter(item => item.borrow_qty > item.returned_qty)
-      .map(item => ({
-        item_id: item.item_id,
-        item_name: item.item_name,
-        remaining: item.borrow_qty - item.returned_qty,
-        return_qty: item.borrow_qty - item.returned_qty,
-        item_condition: 1,
-        remark: '',
-      }))
   } catch (reason) {
     detailError.value = errorMessage(reason)
   } finally {
@@ -299,73 +305,10 @@ async function loadOrder(orderId: number) {
   }
 }
 
-async function openOrder(orderId: number) {
+async function openDetail(order: OrderSummary) {
   detail.value = null
   detailVisible.value = true
-  await loadOrder(orderId)
-}
-
-async function refresh() {
-  if (detail.value) await loadOrder(detail.value.id)
-  await loadRecords()
-}
-
-async function approveOrder() {
-  if (!detail.value || acting.value) return
-  if (!dueDate.value) {
-    ElMessage.warning('请选择应还时间')
-    return
-  }
-  acting.value = true
-  try {
-    await api.patch(`/borrows/${detail.value.id}/approve`, { due_date: dueDate.value })
-    ElMessage.success('审批通过，库存已扣减')
-    await refresh()
-  } catch (reason) {
-    ElMessage.error(errorMessage(reason))
-  } finally {
-    acting.value = false
-  }
-}
-
-async function cancelOrder() {
-  if (!detail.value || acting.value) return
-  acting.value = true
-  try {
-    await api.patch(`/borrows/${detail.value.id}/cancel`)
-    ElMessage.success('订单已取消')
-    await refresh()
-  } catch (reason) {
-    ElMessage.error(errorMessage(reason))
-  } finally {
-    acting.value = false
-  }
-}
-
-async function submitReturn() {
-  if (!detail.value || acting.value) return
-  const returns = returnRows.value
-    .filter(row => row.return_qty > 0)
-    .map(row => ({
-      item_id: row.item_id,
-      return_qty: row.return_qty,
-      item_condition: row.item_condition,
-      remark: row.remark.trim() || undefined,
-    }))
-  if (returns.length === 0) {
-    ElMessage.warning('请至少填写一项归还数量')
-    return
-  }
-  acting.value = true
-  try {
-    await api.post(`/borrows/${detail.value.id}/return`, { returns })
-    ElMessage.success('归还登记成功')
-    await refresh()
-  } catch (reason) {
-    ElMessage.error(errorMessage(reason))
-  } finally {
-    acting.value = false
-  }
+  await loadDetail(order.id)
 }
 
 async function voidRecord(record: OrderDetail['return_records'][number]) {
@@ -378,45 +321,805 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
     })
     await api.post(`/return-records/${record.id}/void`, { void_reason: String(value).trim() })
     ElMessage.success('归还流水已作废，库存与订单状态已冲正')
-    await refresh()
+    await Promise.all([loadDetail(detail.value.id), loadOrders(true)])
   } catch (reason) {
     if (reason !== 'cancel' && reason !== 'close') ElMessage.error(errorMessage(reason))
   }
 }
 
-function search() {
-  page.value = 1
-  loadRecords()
+// 登记归还抽屉
+const returnVisible = ref(false)
+const returnTarget = ref<OrderSummary | null>(null)
+const returnDetail = ref<OrderDetail | null>(null)
+const returnRows = ref<ReturnRow[]>([])
+const returnLoading = ref(false)
+const returnError = ref('')
+const returnSubmitting = ref(false)
+
+async function openReturn(order: OrderSummary) {
+  returnTarget.value = order
+  returnDetail.value = null
+  returnRows.value = []
+  returnError.value = ''
+  returnVisible.value = true
+  returnLoading.value = true
+  try {
+    const { data } = await api.get<ApiResponse<OrderDetail>>(`/borrows/${order.id}`)
+    returnDetail.value = data.data
+    returnRows.value = data.data.items
+      .filter(item => item.borrow_qty > item.returned_qty)
+      .map(item => ({
+        item_id: item.item_id,
+        item_name: item.item_name,
+        remaining: item.borrow_qty - item.returned_qty,
+        return_qty: item.borrow_qty - item.returned_qty,
+        item_condition: 1,
+        remark: '',
+      }))
+  } catch (reason) {
+    returnError.value = errorMessage(reason)
+  } finally {
+    returnLoading.value = false
+  }
 }
 
-const narrow = ref(false)
-const media = window.matchMedia('(max-width: 640px)')
-const syncNarrow = () => { narrow.value = media.matches }
-onMounted(() => {
-  syncNarrow()
-  media.addEventListener('change', syncNarrow)
-  loadRecords()
-})
-onUnmounted(() => media.removeEventListener('change', syncNarrow))
+async function submitReturn() {
+  if (!returnTarget.value || returnSubmitting.value) return
+  const returns = returnRows.value
+    .filter(row => row.return_qty > 0)
+    .map(row => ({
+      item_id: row.item_id,
+      return_qty: row.return_qty,
+      item_condition: row.item_condition,
+      remark: row.remark.trim() || undefined,
+    }))
+  if (returns.length === 0) {
+    ElMessage.warning('请至少填写一项归还数量')
+    return
+  }
+  returnSubmitting.value = true
+  returnError.value = ''
+  try {
+    await api.post(`/borrows/${returnTarget.value.id}/return`, { returns })
+    ElMessage.success('归还登记成功')
+    returnVisible.value = false
+    await loadOrders(true)
+  } catch (reason) {
+    returnError.value = errorMessage(reason)
+  } finally {
+    returnSubmitting.value = false
+  }
+}
+
+onMounted(() => loadOrders())
 </script>
 
+<template>
+  <div class="page">
+    <div class="page-head">
+      <div>
+        <h1>借用记录</h1>
+        <p v-if="isAdmin">审批待处理申请，登记归还，查看历史订单</p>
+        <p v-else>查看你的借用申请和归还进度</p>
+      </div>
+      <el-button :loading="loading" @click="loadOrders()">
+        <el-icon><Refresh /></el-icon>
+        <span>刷新</span>
+      </el-button>
+    </div>
+
+    <el-card shadow="never">
+      <div class="scope-tabs" role="tablist">
+        <button v-for="item in SCOPES" :key="item.key" type="button" role="tab" class="scope-tab"
+          :class="{ active: scope === item.key }" :aria-selected="scope === item.key" @click="selectScope(item.key)">
+          {{ item.label }} <span class="tab-count">{{ counts[item.key] }}</span>
+        </button>
+      </div>
+
+      <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
+
+      <div v-if="loading && !orders.length" class="skeleton-wrap">
+        <el-skeleton :rows="5" animated />
+      </div>
+      <div v-else-if="!orders.length" class="empty-state">
+        <el-icon :size="34"><Tickets /></el-icon>
+        <p>{{ emptyText }}</p>
+        <el-button v-if="scope === 'pending' && counts.borrowed > 0" size="small" @click="selectScope('borrowed')">
+          查看借出中的 {{ counts.borrowed }} 条
+        </el-button>
+        <el-button v-else-if="scope === 'borrowed' && counts.pending > 0" size="small" @click="selectScope('pending')">
+          查看待审批的 {{ counts.pending }} 条
+        </el-button>
+      </div>
+      <div v-else v-loading="loading" class="order-list">
+        <article v-for="order in orders" :key="order.id" class="order-card">
+          <header class="order-head">
+            <div class="order-who">
+              <span class="avatar">{{ order.user_name.slice(0, 1).toUpperCase() }}</span>
+              <div class="who-text">
+                <strong>{{ order.user_name }}</strong>
+                <span :title="formatShort(order.submit_at)">#{{ order.id }} · {{ relativeTime(order.submit_at) }}提交</span>
+              </div>
+            </div>
+            <div class="order-status">
+              <el-tag v-if="isOrderOverdue(order)" type="danger" effect="dark" round size="small">{{ overdueText(order.due_date) }}</el-tag>
+              <el-tag :type="statusTagType(order.status)" effect="light" round size="small">{{ orderStatusText(order.status) }}</el-tag>
+            </div>
+          </header>
+
+          <div class="order-items">
+            <span v-for="line in order.items" :key="line.item_id" class="item-pill">
+              {{ line.item_name }} <em>×{{ line.borrow_qty }}</em>
+              <small v-if="line.returned_qty > 0 && order.status !== 3">已还 {{ line.returned_qty }}</small>
+            </span>
+          </div>
+          <p v-if="order.remark" class="order-remark">备注：{{ order.remark }}</p>
+
+          <footer class="order-foot">
+            <div class="order-due">
+              <template v-if="order.due_date"><span class="muted">应还</span> {{ formatShort(order.due_date) }}</template>
+              <template v-else><span class="muted">{{ order.status === 0 ? '等待管理员审批' : '未设置应还时间' }}</span></template>
+            </div>
+            <div class="order-actions">
+              <template v-if="order.status === 0">
+                <template v-if="isAdmin">
+                  <el-button size="small" :loading="cancellingId === order.id" @click="cancelOrder(order)">取消订单</el-button>
+                  <el-button size="small" type="primary" @click="toggleApprove(order)">{{ approveId === order.id ? '收起' : '通过' }}</el-button>
+                </template>
+                <el-button v-else size="small" :loading="cancellingId === order.id" @click="cancelOrder(order)">撤回申请</el-button>
+              </template>
+              <el-button v-else-if="isAdmin && (order.status === 1 || order.status === 2)" size="small" type="primary"
+                @click="openReturn(order)">登记归还</el-button>
+              <el-button size="small" link type="primary" @click="openDetail(order)">详情</el-button>
+            </div>
+          </footer>
+
+          <div v-if="approveId === order.id" class="approve-panel">
+            <div class="approve-row">
+              <span class="approve-label">应还时间</span>
+              <div class="quick-dues">
+                <button v-for="days in QUICK_DUES" :key="days" type="button" class="quick-chip"
+                  :class="{ active: quickDueDays === days }" @click="pickQuickDue(days)">{{ days }} 天后</button>
+              </div>
+            </div>
+            <div class="approve-row">
+              <el-date-picker v-model="approveDue" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
+                :disabled-date="disablePastDate" placeholder="选择应还时间" size="small" style="width: 210px"
+                @change="quickDueDays = null" />
+              <span class="approve-hint">通过后立即扣减库存</span>
+              <div class="approve-buttons">
+                <el-button size="small" :disabled="approving" @click="closeApprove">取消</el-button>
+                <el-button size="small" type="primary" :loading="approving" @click="confirmApprove(order)">确认通过</el-button>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="table-footer">
+        <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total"
+          :page-sizes="[10, 20, 50]" layout="total, sizes, prev, pager, next" background size="small"
+          @current-change="() => loadOrders()" @size-change="handleSizeChange" />
+      </div>
+    </el-card>
+
+    <el-drawer v-model="detailVisible" :title="`订单 #${detail?.id ?? ''}`" size="min(480px, 100vw)">
+      <div v-loading="detailLoading" class="drawer-body">
+        <el-alert v-if="detailError" :title="detailError" type="error" show-icon class="message" />
+        <template v-if="detail">
+          <div class="detail-grid">
+            <div><span>借用人</span><strong>{{ detail.user_info?.name || detail.user_info?.username || '-' }}</strong></div>
+            <div><span>订单状态</span><strong>{{ orderStatusText(detail.status) }}</strong></div>
+            <div><span>提交时间</span><strong>{{ formatShort(detail.submit_at) }}</strong></div>
+            <div>
+              <span>应还时间</span>
+              <strong>{{ detail.due_date ? formatShort(detail.due_date) : '未设置' }}</strong>
+              <el-tag v-if="isOrderOverdue(detail)" type="danger" size="small" round class="inline-tag">{{ overdueText(detail.due_date) }}</el-tag>
+            </div>
+            <div><span>审批管理员</span><strong>{{ detail.admin_info?.name || detail.admin_info?.username || '-' }}</strong></div>
+            <div v-if="detail.remark" class="span-2"><span>备注</span><strong>{{ detail.remark }}</strong></div>
+          </div>
+
+          <h4 class="section-title">器材明细</h4>
+          <ul class="line-list">
+            <li v-for="line in detail.items" :key="line.item_id">
+              <div class="line-main">
+                <strong>{{ line.item_name }}</strong>
+                <span class="muted">借 {{ line.borrow_qty }} · 已还 {{ line.returned_qty }}</span>
+              </div>
+              <el-tag :type="line.status === 2 ? 'success' : line.status === 3 ? 'danger' : 'warning'"
+                size="small" round effect="light">{{ line.status_text }}</el-tag>
+            </li>
+          </ul>
+
+          <h4 class="section-title">归还流水</h4>
+          <p v-if="!detail.return_records.length" class="muted">暂无归还记录</p>
+          <ul v-else class="record-list">
+            <li v-for="record in detail.return_records" :key="record.id" :class="{ voided: record.is_void }">
+              <div class="record-main">
+                <div class="record-top">
+                  <strong>{{ itemName(record.item_id) }} × {{ record.return_qty }}</strong>
+                  <el-tag :type="conditionTagType(record.item_condition)" size="small" round effect="plain">{{ conditionText(record.item_condition) }}</el-tag>
+                  <el-tag v-if="record.is_void" type="info" size="small" round>已作废</el-tag>
+                </div>
+                <span class="record-meta">流水 #{{ record.id }} · {{ formatShort(record.return_at) }}<template v-if="record.remark"> · {{ record.remark }}</template></span>
+                <span v-if="record.is_void && record.void_reason" class="record-void">作废原因：{{ record.void_reason }}</span>
+              </div>
+              <el-button v-if="isAdmin && !record.is_void" link type="danger" size="small" @click="voidRecord(record)">作废</el-button>
+            </li>
+          </ul>
+        </template>
+      </div>
+    </el-drawer>
+
+    <el-drawer v-model="returnVisible" :title="`登记归还 · 订单 #${returnTarget?.id ?? ''}`" size="min(500px, 100vw)"
+      :close-on-click-modal="!returnSubmitting" :show-close="!returnSubmitting">
+      <div v-if="returnLoading" class="skeleton-wrap">
+        <el-skeleton :rows="4" animated />
+      </div>
+      <div v-else class="drawer-body">
+        <el-alert v-if="returnError" :title="returnError" type="error" show-icon class="message" />
+        <template v-if="returnDetail">
+          <div class="return-info">
+            <span>借用人 <strong>{{ returnDetail.user_info?.name || returnDetail.user_info?.username }}</strong></span>
+            <span>应还 <strong>{{ returnDetail.due_date ? formatShort(returnDetail.due_date) : '-' }}</strong></span>
+          </div>
+          <div v-if="returnRows.length" class="return-lines">
+            <div v-for="row in returnRows" :key="row.item_id" class="return-line">
+              <div class="return-line-head">
+                <strong>{{ row.item_name }}</strong>
+                <span class="muted">未还 {{ row.remaining }}</span>
+              </div>
+              <div class="return-line-fields">
+                <label class="field">
+                  <span>本次归还</span>
+                  <el-input-number v-model="row.return_qty" :min="0" :max="row.remaining" :step="1" step-strictly style="width: 100%" />
+                </label>
+                <label class="field">
+                  <span>器材状况</span>
+                  <el-select v-model="row.item_condition" style="width: 100%">
+                    <el-option label="完好" :value="1" />
+                    <el-option label="磨损" :value="2" />
+                    <el-option label="损坏" :value="3" />
+                  </el-select>
+                </label>
+              </div>
+              <label class="field">
+                <span>备注（选填）</span>
+                <el-input v-model="row.remark" maxlength="255" placeholder="如：配件齐全 / 外壳轻微划痕" />
+              </label>
+              <p v-if="row.item_condition === 3" class="damage-hint">选择「损坏」会核减该器材总库存，需线下处理赔偿</p>
+            </div>
+          </div>
+          <div v-else class="empty-state"><p>该订单没有需要归还的器材</p></div>
+          <p v-if="returnRows.length" class="return-hint">损坏器材会核减总库存，需线下处理赔偿</p>
+        </template>
+      </div>
+      <template #footer>
+        <div class="drawer-footer">
+          <el-button :disabled="returnSubmitting" @click="returnVisible = false">取消</el-button>
+          <el-button type="primary" :loading="returnSubmitting" :disabled="!returnRows.length || returnLoading" @click="submitReturn">确认归还</el-button>
+        </div>
+      </template>
+    </el-drawer>
+  </div>
+</template>
+
 <style scoped>
-.section-title {
-  margin: 16px 0 8px;
+.scope-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
 }
-.action-row {
+
+.scope-tab {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #667085;
+  font: inherit;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.scope-tab:hover {
+  background: #f4f6fa;
+  color: #344054;
+}
+
+.scope-tab.active {
+  background: #eaf0fb;
+  color: #142b5d;
+  font-weight: 600;
+}
+
+.tab-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: #98a2b3;
+}
+
+.scope-tab.active .tab-count {
+  color: #40598c;
+}
+
+.skeleton-wrap {
+  padding: 8px 0;
+}
+
+.empty-state {
+  padding: 36px 0;
+  text-align: center;
+  color: var(--app-muted);
+  line-height: 1.6;
+}
+
+.empty-state .el-icon {
+  color: #c0c8d6;
+}
+
+.empty-state p {
+  margin: 6px 0 10px;
+  font-size: 13px;
+}
+
+.order-list {
+  min-height: 80px;
+}
+
+.order-card {
+  padding: 16px;
+  border: 1px solid var(--app-border);
+  border-radius: 14px;
+  background: #ffffff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.order-card + .order-card {
+  margin-top: 12px;
+}
+
+.order-card:hover {
+  border-color: #d5ddeb;
+  box-shadow: 0 2px 10px rgba(20, 43, 93, 0.05);
+}
+
+.order-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.order-who {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 12px;
-  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
 }
-.void-hint {
-  margin: 0;
-  color: var(--el-text-color-secondary);
+
+.avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #eaf0fb;
+  color: #142b5d;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.who-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.who-text strong {
+  font-size: 14px;
+  color: #1f2937;
+}
+
+.who-text span {
   font-size: 12px;
+  color: var(--app-muted);
 }
-.overdue-tag {
-  margin-left: 6px;
+
+.order-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.order-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.item-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f4f6fa;
+  color: #344054;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.item-pill em {
+  font-style: normal;
+  font-weight: 600;
+  color: #142b5d;
+}
+
+.item-pill small {
+  font-size: 11px;
+  color: var(--app-muted);
+}
+
+.order-remark {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #667085;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.order-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.order-due {
+  font-size: 13px;
+  color: #344054;
+}
+
+.muted {
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.order-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.approve-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #e3ecfb;
+  border-radius: 10px;
+  background: #f6f9fe;
+}
+
+.approve-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.approve-label {
+  font-size: 12px;
+  color: var(--app-muted);
+  min-width: 52px;
+}
+
+.quick-dues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quick-chip {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #dfe5ee;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #475467;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.quick-chip:hover {
+  border-color: #b4c0d8;
+  color: #142b5d;
+}
+
+.quick-chip.active {
+  border-color: #142b5d;
+  background: #142b5d;
+  color: #ffffff;
+}
+
+.approve-hint {
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.approve-buttons {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.drawer-body {
+  min-height: 120px;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.detail-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f7f9fc;
+}
+
+.detail-grid span {
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.detail-grid strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2937;
+  overflow-wrap: anywhere;
+}
+
+.detail-grid .span-2 {
+  grid-column: 1 / -1;
+}
+
+.inline-tag {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.section-title {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #344054;
+}
+
+.line-list,
+.record-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.line-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f3f8;
+}
+
+.line-list li:last-child {
+  border-bottom: 0;
+}
+
+.line-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.line-main strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.record-list li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f3f8;
+}
+
+.record-list li:last-child {
+  border-bottom: 0;
+}
+
+.record-list li.voided .record-top strong,
+.record-list li.voided .record-meta {
+  color: #98a2b3;
+  text-decoration: line-through;
+}
+
+.record-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.record-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.record-top strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.record-meta {
+  font-size: 12px;
+  color: var(--app-muted);
+  overflow-wrap: anywhere;
+}
+
+.record-void {
+  font-size: 12px;
+  color: #b42318;
+}
+
+.return-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--app-muted);
+}
+
+.return-info strong {
+  color: #1f2937;
+  font-weight: 600;
+}
+
+.return-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.return-line {
+  padding: 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+}
+
+.return-line-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.return-line-head strong {
+  font-size: 14px;
+  color: #1f2937;
+}
+
+.return-line-fields {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field > span {
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.damage-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #b42318;
+}
+
+.return-hint {
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.drawer-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .scope-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .scope-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .scope-tab {
+    flex-shrink: 0;
+  }
+
+  .order-card {
+    padding: 12px;
+  }
+
+  .order-foot {
+    align-items: flex-start;
+  }
+
+  .order-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .approve-buttons {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .return-line-fields {
+    flex-direction: column;
+  }
 }
 </style>
