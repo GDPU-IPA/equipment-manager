@@ -38,10 +38,30 @@ router.get('/', async (req: Request, res: Response) => {
 
     const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
     const categoryId = Number(req.query.category_id);
+    const rawStatus = req.query.status;
+    const status = rawStatus === undefined || rawStatus === '' ? null : Number(rawStatus);
+    if (status !== null && status !== 0 && status !== 1) {
+        res.status(400).json({ code: 400, msg: 'invalid_equipment_status', data: null });
+        return;
+    }
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    if (state && !['available', 'out', 'disabled'].includes(state)) {
+        res.status(400).json({ code: 400, msg: 'invalid_equipment_state', data: null });
+        return;
+    }
+    const stateWhere: Prisma.ItemWhereInput = state === 'available'
+        ? { status: 1, available_stock: { gt: 0 } }
+        : state === 'out'
+            ? { status: 1, available_stock: 0 }
+            : state === 'disabled'
+                ? { status: 0 }
+                : {};
 
     const where: Prisma.ItemWhereInput = {
         ...(name ? { name: { contains: escapeLike(name), mode: 'insensitive' } } : {}),
         ...(Number.isInteger(categoryId) && categoryId > 0 ? { category_id: categoryId } : {}),
+        ...(status !== null ? { status } : {}),
+        ...stateWhere,
     };
 
     const [total, list] = await prisma.$transaction([
@@ -56,6 +76,32 @@ router.get('/', async (req: Request, res: Response) => {
     ]);
 
     res.json({ code: 200, msg: 'success', data: { list, page, pageSize, total } });
+});
+
+// GET /api/equipments/summary?name=&category_id=
+router.get('/summary', async (req: Request, res: Response) => {
+    const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
+    const categoryId = Number(req.query.category_id);
+
+    const conditions: PrismaClient.Sql[] = [];
+    if (name) conditions.push(PrismaClient.sql`name ILIKE ${`%${escapeLike(name)}%`}`);
+    if (Number.isInteger(categoryId) && categoryId > 0) conditions.push(PrismaClient.sql`category_id = ${categoryId}`);
+    const whereSql = conditions.length
+        ? PrismaClient.sql`WHERE ${PrismaClient.join(conditions, ' AND ')}`
+        : PrismaClient.sql`WHERE TRUE`;
+
+    const rows = await prisma.$queryRaw<Array<{ total: number; available: number; out: number; disabled: number }>>(PrismaClient.sql`
+        SELECT
+            count(*)::int AS total,
+            count(*) FILTER (WHERE status = 1 AND available_stock > 0)::int AS available,
+            count(*) FILTER (WHERE status = 1 AND available_stock = 0)::int AS out,
+            count(*) FILTER (WHERE status = 0)::int AS disabled
+        FROM item
+        ${whereSql}
+    `);
+
+    const summary = rows[0] ?? { total: 0, available: 0, out: 0, disabled: 0 };
+    res.json({ code: 200, msg: 'success', data: summary });
 });
 
 // GET /api/equipments/:id
