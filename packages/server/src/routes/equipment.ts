@@ -12,6 +12,8 @@ const parseId = (raw: unknown): number | null => {
     return Number.isInteger(id) && id > 0 ? id : null;
 };
 
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
+
 const itemBaseSelect = {
     id: true,
     name: true,
@@ -36,7 +38,7 @@ router.get('/', async (req: Request, res: Response) => {
     const categoryId = Number(req.query.category_id);
 
     const where: Prisma.ItemWhereInput = {
-        ...(name ? { name: { contains: name, mode: 'insensitive' } } : {}),
+        ...(name ? { name: { contains: escapeLike(name), mode: 'insensitive' } } : {}),
         ...(Number.isInteger(categoryId) && categoryId > 0 ? { category_id: categoryId } : {}),
     };
 
