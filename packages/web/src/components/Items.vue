@@ -25,6 +25,7 @@ const rowBusy = ref<Record<number, boolean>>({})
 
 const drawerVisible = ref(false)
 const editingId = ref<number>()
+const editingCategoryId = ref<number>()
 const saving = ref(false)
 const formError = ref('')
 const borrowedStock = ref(0)
@@ -183,6 +184,7 @@ function resetForm(keepCategory: boolean) {
 function openCreate() {
   borrowedStock.value = 0
   editingId.value = undefined
+  editingCategoryId.value = undefined
   resetForm(false)
   drawerVisible.value = true
   nextTick(() => nameInputRef.value?.focus())
@@ -192,6 +194,7 @@ function openEdit(item: Item) {
   borrowedStock.value = item.total_stock - item.available_stock
   formError.value = ''
   editingId.value = item.id
+  editingCategoryId.value = item.category_id
   form.value = { name: item.name, category_id: item.category_id, description: item.description || '', total_stock: item.total_stock }
   drawerVisible.value = true
 }
@@ -210,7 +213,13 @@ async function save(continueAdding = false) {
   saving.value = true
   try {
     if (editingId.value) {
-      await api.patch(`/equipments/${editingId.value}`, form.value)
+      const payload: { name: string; description: string; total_stock: number; category_id?: number } = {
+        name: form.value.name,
+        description: form.value.description,
+        total_stock: form.value.total_stock,
+      }
+      if (form.value.category_id !== editingCategoryId.value) payload.category_id = form.value.category_id
+      await api.patch(`/equipments/${editingId.value}`, payload)
       ElMessage.success('器材已保存')
       drawerVisible.value = false
     } else {
