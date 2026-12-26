@@ -394,7 +394,7 @@ onMounted(() => loadUsers())
           <button type="button" class="role-option" :class="{ active: selectedRole === 'user', disabled: isSelf }"
             :disabled="saving || isSelf" @click="selectedRole = 'user'">
             <strong>普通用户</strong>
-            <span>可提交借用申请、查看自己的借用记录</span>
+            <span>可提交借用申请、查看我的借用</span>
           </button>
           <button type="button" class="role-option" :class="{ active: selectedRole === 'admin' }"
             :disabled="saving" @click="selectedRole = 'admin'">

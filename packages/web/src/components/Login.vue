@@ -92,7 +92,7 @@ async function login() {
       <section class="login-card">
         <div class="login-card-head">
           <h1>{{ mode === 'login' ? '欢迎回来' : '注册新账号' }}</h1>
-          <p>{{ mode === 'login' ? '登录后借用器材、查看借用记录' : '填写学号/工号和姓名，创建普通用户账号' }}</p>
+          <p>{{ mode === 'login' ? '登录后借用器材、查看借用进度' : '填写学号/工号和姓名，创建普通用户账号' }}</p>
         </div>
 
         <el-alert v-if="success" :title="success" type="success" show-icon :closable="false" class="login-error" />
