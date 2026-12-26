@@ -83,6 +83,11 @@ const ERROR_TEXT: Record<string, string> = {
   borrow_is_not_active: '订单当前状态不能归还',
   only_pending_borrows_can_be_cancelled: '只有待审批的订单可以取消',
   invalid_borrow_status: '订单状态参数不合法',
+  invalid_borrow_scope: '借用筛选条件不合法',
+  invalid_equipment_status: '器材状态参数不合法',
+  invalid_equipment_state: '器材筛选条件不合法',
+  invalid_characters: '输入内容包含非法字符',
+  invalid_request: '请求参数不合法',
   invalid_due_date: '应还时间格式不正确',
   due_date_is_required: '请选择应还时间',
   equipment_is_not_in_borrow: '该器材不在此订单中',
@@ -103,11 +108,24 @@ const ERROR_TEXT: Record<string, string> = {
   database_unavailable: '数据库暂时不可用，请稍后重试',
 }
 
+function translateError(raw: string, status?: number) {
+  if (ERROR_TEXT[raw]) return ERROR_TEXT[raw]
+  if (/^[a-z][a-z0-9_]*$/.test(raw)) return '操作失败，请稍后重试'
+  if (status && status >= 500) return '服务器开小差了，请稍后重试'
+  return raw
+}
+
 export function errorMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
-    const raw = error.response?.data?.msg || error.message
-    return ERROR_TEXT[raw] || raw
+    if (!error.response) {
+      if (error.code === 'ECONNABORTED' || /timeout/i.test(error.message)) {
+        return '请求超时，请检查网络后重试'
+      }
+      return '无法连接服务器，请检查网络后重试'
+    }
+    const raw = error.response.data?.msg || error.message
+    return translateError(raw, error.response.status)
   }
-  if (error instanceof Error) return ERROR_TEXT[error.message] || error.message
+  if (error instanceof Error) return translateError(error.message)
   return '请求失败'
 }
