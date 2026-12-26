@@ -25,6 +25,17 @@ api.interceptors.response.use(response => {
     throw new Error(response.data.msg || '请求失败')
   }
   return response
+}, error => {
+  const url = error.config?.url || ''
+  if (axios.isAxiosError(error) && error.response?.status === 401
+    && !url.startsWith('/session') && !url.startsWith('/users')
+    && !window.location.pathname.startsWith('/login')) {
+    localStorage.removeItem('token')
+    localStorage.removeItem('role')
+    localStorage.removeItem('username')
+    window.location.replace('/login')
+  }
+  return Promise.reject(error)
 })
 
 const ERROR_TEXT: Record<string, string> = {
