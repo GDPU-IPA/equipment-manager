@@ -1,83 +1,38 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Box, Plus, Search } from '@element-plus/icons-vue'
+import { ArrowRight, Box, Plus, Search } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 
 interface Category { id: number; name: string }
 interface Item { id: number; name: string; category_id: number; description: string | null; total_stock: number; available_stock: number; status: number; category?: Category }
-interface ItemForm { name: string; category_id?: number; description: string; total_stock: number; status: number }
+interface ItemForm { name: string; category_id?: number; description: string; total_stock: number }
+interface EquipSummary { total: number; available: number; out: number; disabled: number }
+type StockState = '' | 'available' | 'out' | 'disabled'
 
 const items = ref<Item[]>([])
 const categories = ref<Category[]>([])
 const page = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
-const name = ref('')
+const keyword = ref('')
 const categoryId = ref<number>()
-const status = ref<number>()
+const state = ref<StockState>('')
+const summary = ref<EquipSummary>({ total: 0, available: 0, out: 0, disabled: 0 })
 const loading = ref(false)
 const error = ref('')
-const dialogVisible = ref(false)
+const rowBusy = ref<Record<number, boolean>>({})
+
+const drawerVisible = ref(false)
 const editingId = ref<number>()
 const saving = ref(false)
 const formError = ref('')
 const borrowedStock = ref(0)
-const form = ref<ItemForm>({ name: '', description: '', total_stock: 0, status: 1 })
-const selectedIds = ref<number[]>([])
-const batchSaving = ref(false)
-const tableRef = ref<{ clearSelection: () => void }>()
+const form = ref<ItemForm>({ name: '', description: '', total_stock: 0 })
+const nameInputRef = ref<{ focus: () => void }>()
 
-const hasFilter = computed(() => Boolean(name.value || categoryId.value !== undefined || status.value !== undefined))
-const selectedOnPage = computed(() => items.value.filter(item => selectedIds.value.includes(item.id)))
-
-function stockPercent(item: Item) {
-  if (item.total_stock <= 0) return 0
-  return Math.round((item.available_stock / item.total_stock) * 100)
-}
-
-function toggleSelect(id: number, checked: boolean) {
-  selectedIds.value = checked
-    ? [...new Set([...selectedIds.value, id])]
-    : selectedIds.value.filter(selectedId => selectedId !== id)
-}
-
-function handleSelectionChange(rows: Item[]) {
-  selectedIds.value = rows.map(row => row.id)
-}
-
-function clearSelection() {
-  tableRef.value?.clearSelection()
-  selectedIds.value = []
-}
-
-async function batchUpdateStatus(nextStatus: 0 | 1) {
-  if (batchSaving.value || selectedOnPage.value.length === 0) return
-  const targets = selectedOnPage.value
-  if (nextStatus === 0) {
-    try {
-      await ElMessageBox.confirm(`确定停用选中的 ${targets.length} 件器材吗？停用后用户将无法借用。`, '批量停用器材', {
-        confirmButtonText: '停用',
-        cancelButtonText: '取消',
-        type: 'warning',
-      })
-    } catch {
-      return
-    }
-  }
-  batchSaving.value = true
-  error.value = ''
-  try {
-    await Promise.all(targets.map(item => api.patch(`/equipments/${item.id}/status`, { status: nextStatus })))
-    clearSelection()
-    await loadItems()
-    ElMessage.success(nextStatus === 1 ? '已批量启用器材' : '已批量停用器材')
-  } catch (reason) {
-    error.value = errorMessage(reason)
-  } finally {
-    batchSaving.value = false
-  }
-}
+const hasFilter = computed(() => Boolean(keyword.value.trim() || categoryId.value !== undefined || state.value))
+const previewAvailable = computed(() => Math.max((form.value.total_stock || 0) - borrowedStock.value, 0))
 
 async function loadCategories() {
   try {
@@ -86,54 +41,152 @@ async function loadCategories() {
   } catch (reason) { error.value = errorMessage(reason) }
 }
 
-async function loadItems() {
-  loading.value = true
-  error.value = ''
+async function loadSummary() {
+  try {
+    const { data } = await api.get<ApiResponse<EquipSummary>>('/equipments/summary', {
+      params: { name: keyword.value.trim() || undefined, category_id: categoryId.value },
+    })
+    summary.value = data.data
+  } catch { /* 统计失败不影响列表 */ }
+}
+
+async function loadItems(silent = false) {
+  if (!silent) loading.value = true
+  if (!silent) error.value = ''
   try {
     const { data } = await api.get<ApiResponse<PageData<Item>>>('/equipments', {
       params: {
         page: page.value,
         pageSize: pageSize.value,
-        name: name.value || undefined,
+        name: keyword.value.trim() || undefined,
         category_id: categoryId.value,
-        status: status.value,
+        state: state.value || undefined,
       },
     })
     items.value = data.data.list
     total.value = data.data.total
   } catch (reason) {
-    error.value = errorMessage(reason)
-    items.value = []
-    total.value = 0
-  } finally { loading.value = false }
+    if (!silent) {
+      error.value = errorMessage(reason)
+      items.value = []
+      total.value = 0
+    }
+  } finally {
+    if (!silent) loading.value = false
+  }
 }
 
-function search() { page.value = 1; loadItems() }
+async function reloadSilently() {
+  await Promise.all([loadItems(true), loadSummary()])
+}
 
-function resetFilters() {
-  name.value = ''
-  categoryId.value = undefined
-  status.value = undefined
-  search()
+let searchTimer: number | undefined
+watch(keyword, () => {
+  window.clearTimeout(searchTimer)
+  searchTimer = window.setTimeout(() => {
+    page.value = 1
+    loadItems()
+    loadSummary()
+  }, 280)
+})
+onUnmounted(() => window.clearTimeout(searchTimer))
+
+function selectCategory(id?: number) {
+  categoryId.value = id
+  page.value = 1
+  loadItems()
+  loadSummary()
+}
+
+function setState(next: StockState) {
+  if (state.value === next) return
+  state.value = next
+  page.value = 1
+  loadItems()
+}
+
+function handleSizeChange() {
+  page.value = 1
+  loadItems()
+  loadSummary()
+}
+
+async function adjustStock(row: Item, delta: number) {
+  if (rowBusy.value[row.id]) return
+  const nextTotal = row.total_stock + delta
+  if (nextTotal < 0 || row.available_stock + delta < 0) return
+  const prevTotal = row.total_stock
+  const prevAvailable = row.available_stock
+  rowBusy.value[row.id] = true
+  row.total_stock = nextTotal
+  row.available_stock = prevAvailable + delta
+  try {
+    const { data } = await api.patch<ApiResponse<Pick<Item, 'total_stock' | 'available_stock'>>>(`/equipments/${row.id}`, {
+      total_stock: nextTotal,
+    })
+    row.total_stock = data.data.total_stock
+    row.available_stock = data.data.available_stock
+    await reloadSilently()
+  } catch (reason) {
+    row.total_stock = prevTotal
+    row.available_stock = prevAvailable
+    ElMessage.error(errorMessage(reason))
+  } finally {
+    delete rowBusy.value[row.id]
+  }
+}
+
+async function toggleStatus(row: Item): Promise<boolean> {
+  if (rowBusy.value[row.id]) return false
+  const next = row.status === 1 ? 0 : 1
+  if (next === 0) {
+    try {
+      await ElMessageBox.confirm(`停用「${row.name}」后，用户将无法借用这件器材。`, '停用器材', {
+        confirmButtonText: '停用',
+        cancelButtonText: '取消',
+        type: 'warning',
+      })
+    } catch {
+      return false
+    }
+  }
+  rowBusy.value[row.id] = true
+  try {
+    await api.patch(`/equipments/${row.id}/status`, { status: next })
+    row.status = next
+    await reloadSilently()
+    ElMessage.success(next === 1 ? '器材已启用' : '器材已停用')
+    return true
+  } catch (reason) {
+    ElMessage.error(errorMessage(reason))
+    return false
+  } finally {
+    delete rowBusy.value[row.id]
+  }
+}
+
+function resetForm(keepCategory: boolean) {
+  formError.value = ''
+  form.value = { name: '', description: '', total_stock: 0, category_id: keepCategory ? form.value.category_id : undefined }
 }
 
 function openCreate() {
   borrowedStock.value = 0
-  formError.value = ''
   editingId.value = undefined
-  form.value = { name: '', description: '', total_stock: 0, status: 1 }
-  dialogVisible.value = true
+  resetForm(false)
+  drawerVisible.value = true
+  nextTick(() => nameInputRef.value?.focus())
 }
 
 function openEdit(item: Item) {
   borrowedStock.value = item.total_stock - item.available_stock
   formError.value = ''
   editingId.value = item.id
-  form.value = { name: item.name, category_id: item.category_id, description: item.description || '', total_stock: item.total_stock, status: item.status }
-  dialogVisible.value = true
+  form.value = { name: item.name, category_id: item.category_id, description: item.description || '', total_stock: item.total_stock }
+  drawerVisible.value = true
 }
 
-async function save() {
+async function save(continueAdding = false) {
   if (saving.value) return
   formError.value = ''
   if (!form.value.name.trim() || !form.value.category_id || !Number.isInteger(form.value.total_stock) || form.value.total_stock < 0) {
@@ -146,44 +199,43 @@ async function save() {
   }
   saving.value = true
   try {
-    if (editingId.value) await api.patch(`/equipments/${editingId.value}`, form.value)
-    else await api.post('/equipments', form.value)
-    dialogVisible.value = false
-    await loadItems()
-    ElMessage.success('器材已保存')
-  } catch (reason) { formError.value = errorMessage(reason) }
-  finally { saving.value = false }
-}
-
-async function toggleStatus(item: Item) {
-  if (item.status === 1) {
-    try {
-      await ElMessageBox.confirm(`确定停用器材「${item.name}」吗？停用后用户将无法借用。`, '停用器材', {
-        confirmButtonText: '停用',
-        cancelButtonText: '取消',
-        type: 'warning',
-      })
-    } catch {
-      return
+    if (editingId.value) {
+      await api.patch(`/equipments/${editingId.value}`, form.value)
+      ElMessage.success('器材已保存')
+      drawerVisible.value = false
+    } else {
+      await api.post('/equipments', form.value)
+      page.value = 1
+      if (state.value === 'disabled') state.value = ''
+      if (continueAdding) {
+        resetForm(true)
+        ElMessage.success('已添加，可继续填写下一件')
+        nextTick(() => nameInputRef.value?.focus())
+      } else {
+        ElMessage.success('器材已添加')
+        drawerVisible.value = false
+      }
     }
-  }
-  try {
-    await api.patch(`/equipments/${item.id}/status`, { status: item.status === 1 ? 0 : 1 })
-    await loadItems()
-  } catch (reason) { error.value = errorMessage(reason) }
+    await reloadSilently()
+  } catch (reason) {
+    formError.value = errorMessage(reason)
+  } finally { saving.value = false }
 }
 
-onMounted(() => { loadCategories(); loadItems() })
+onMounted(() => {
+  loadCategories()
+  loadItems()
+  loadSummary()
+})
 
 </script>
-
 
 <template>
   <div class="page">
     <div class="page-head">
       <div>
         <h1>器材管理</h1>
-        <p>维护器材信息、库存与启用状态</p>
+        <p>点击任意一行编辑；库存和启停可以直接在列表里调整</p>
       </div>
       <el-button type="primary" @click="openCreate">
         <el-icon><Plus /></el-icon>
@@ -192,125 +244,126 @@ onMounted(() => { loadCategories(); loadItems() })
     </div>
 
     <el-card shadow="never">
-      <div class="toolbar">
-        <el-input v-model="name" clearable placeholder="搜索器材名称" class="toolbar-search"
-          @keyup.enter="search" @clear="search">
+      <div class="filter-panel">
+        <el-input v-model="keyword" clearable placeholder="输入名称立即搜索" class="filter-search">
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
-        <el-select v-model="categoryId" clearable placeholder="全部分类" class="toolbar-select" @change="search">
-          <el-option v-for="category in categories" :key="category.id" :label="category.name" :value="category.id" />
-        </el-select>
-        <el-select v-model="status" clearable placeholder="全部状态" class="toolbar-select" @change="search">
-          <el-option label="启用" :value="1" />
-          <el-option label="停用" :value="0" />
-        </el-select>
-        <el-button :disabled="!hasFilter" @click="resetFilters">重置</el-button>
-        <span class="toolbar-spacer"></span>
-        <span class="toolbar-count">共 {{ total }} 件器材</span>
+        <div class="chips" role="group" aria-label="分类筛选">
+          <button type="button" class="chip" :class="{ active: categoryId === undefined }" @click="selectCategory(undefined)">全部分类</button>
+          <button v-for="category in categories" :key="category.id" type="button" class="chip"
+            :class="{ active: categoryId === category.id }" @click="selectCategory(category.id)">{{ category.name }}</button>
+        </div>
+        <span class="chips-divider"></span>
+        <div class="chips" role="group" aria-label="状态筛选">
+          <button type="button" class="chip" :class="{ active: state === '' }" @click="setState('')">全部 <em>{{ summary.total }}</em></button>
+          <button type="button" class="chip" :class="{ active: state === 'available' }" @click="setState('available')">可借 <em>{{ summary.available }}</em></button>
+          <button type="button" class="chip" :class="{ active: state === 'out' }" @click="setState('out')">已借完 <em>{{ summary.out }}</em></button>
+          <button type="button" class="chip" :class="{ active: state === 'disabled' }" @click="setState('disabled')">停用 <em>{{ summary.disabled }}</em></button>
+        </div>
       </div>
 
       <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
 
-      <div v-if="selectedIds.length" class="selection-bar">
-        <span>已选 {{ selectedIds.length }} 项</span>
-        <el-button size="small" type="success" plain :loading="batchSaving" @click="batchUpdateStatus(1)">批量启用</el-button>
-        <el-button size="small" type="warning" plain :loading="batchSaving" @click="batchUpdateStatus(0)">批量停用</el-button>
-        <el-button size="small" link @click="clearSelection">取消选择</el-button>
+      <div v-if="loading && !items.length" class="skeleton-wrap">
+        <el-skeleton :rows="6" animated />
       </div>
-
-      <el-table ref="tableRef" v-loading="loading" :data="items" row-key="id" class="desktop-only"
-        @selection-change="handleSelectionChange">
-        <el-table-column type="selection" width="44" />
-        <el-table-column label="器材" min-width="240">
-          <template #default="{ row }">
-            <div class="item-name">{{ row.name }}</div>
-            <div class="item-desc">{{ row.description || '暂无描述' }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column label="分类" width="120">
-          <template #default="{ row }">
-            <el-tag type="info" effect="plain" round size="small">{{ row.category?.name || '未分类' }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="库存（可借 / 总数）" min-width="200">
-          <template #default="{ row }">
-            <div class="stock-cell">
-              <div class="stock-text">
-                <strong :class="{ 'is-zero': row.available_stock === 0 }">{{ row.available_stock }}</strong>
-                <span>/ {{ row.total_stock }}</span>
+      <template v-else>
+        <el-table v-loading="loading" :data="items" row-key="id" class="desktop-only inventory-table" @row-click="openEdit">
+          <el-table-column label="器材" min-width="250">
+            <template #default="{ row }">
+              <div class="item-name">{{ row.name }}</div>
+              <div class="item-desc">{{ row.description || '暂无描述' }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="分类" width="110">
+            <template #default="{ row }"><span class="category-text">{{ row.category?.name || '未分类' }}</span></template>
+          </el-table-column>
+          <el-table-column label="可借 / 总数" width="200">
+            <template #default="{ row }">
+              <div class="stock-editor" @click.stop>
+                <button type="button" class="step-btn" :disabled="!!rowBusy[row.id] || row.available_stock === 0"
+                  aria-label="减少总库存" @click="adjustStock(row, -1)">−</button>
+                <div class="stock-numbers">
+                  <strong :class="{ zero: row.available_stock === 0 }">{{ row.available_stock }}</strong>
+                  <span>/ {{ row.total_stock }}</span>
+                </div>
+                <button type="button" class="step-btn" :disabled="!!rowBusy[row.id]"
+                  aria-label="增加总库存" @click="adjustStock(row, 1)">+</button>
               </div>
-              <el-progress :percentage="stockPercent(row)" :show-text="false" :stroke-width="6"
-                :color="row.available_stock === 0 ? '#e5484d' : '#142b5d'" />
+            </template>
+          </el-table-column>
+          <el-table-column label="启用" width="84">
+            <template #default="{ row }">
+              <span class="switch-wrap" @click.stop>
+                <el-switch :model-value="row.status === 1" :loading="!!rowBusy[row.id]"
+                  :before-change="() => toggleStatus(row)" />
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column width="48" align="right">
+            <template #default><el-icon class="row-arrow"><ArrowRight /></el-icon></template>
+          </el-table-column>
+          <template #empty>
+            <div class="empty-state">
+              <el-icon :size="32"><Box /></el-icon>
+              <p>{{ hasFilter ? '没有符合条件的器材' : '还没有器材，点右上角新增第一件吧' }}</p>
             </div>
           </template>
-        </el-table-column>
-        <el-table-column label="状态" width="90">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'info'" effect="light" round>{{ row.status === 1 ? '启用' : '停用' }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="140" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button link :type="row.status === 1 ? 'danger' : 'success'" @click="toggleStatus(row)">
-              {{ row.status === 1 ? '停用' : '启用' }}
-            </el-button>
-          </template>
-        </el-table-column>
-        <template #empty>
-          <div class="empty-state">
+        </el-table>
+
+        <div class="mobile-list mobile-only">
+          <div v-if="!items.length" class="empty-state">
             <el-icon :size="32"><Box /></el-icon>
-            <p>{{ hasFilter ? '没有符合条件的器材' : '还没有器材，先新增一件吧' }}</p>
+            <p>{{ hasFilter ? '没有符合条件的器材' : '还没有器材，点右上角新增第一件吧' }}</p>
           </div>
-        </template>
-      </el-table>
-
-      <div v-if="selectedIds.length" class="mobile-batch mobile-only">
-        <span>已选 {{ selectedIds.length }} 项</span>
-        <el-button size="small" type="success" :loading="batchSaving" @click="batchUpdateStatus(1)">启用</el-button>
-        <el-button size="small" type="warning" :loading="batchSaving" @click="batchUpdateStatus(0)">停用</el-button>
-        <el-button size="small" link @click="clearSelection">取消</el-button>
-      </div>
-      <div v-loading="loading" class="mobile-list mobile-only">
-        <div v-if="!items.length && !loading" class="empty-state">
-          <el-icon :size="32"><Box /></el-icon>
-          <p>{{ hasFilter ? '没有符合条件的器材' : '还没有器材，先新增一件吧' }}</p>
-        </div>
-        <div v-for="item in items" :key="item.id" class="m-card">
-          <div class="m-card-top">
-            <el-checkbox :model-value="selectedIds.includes(item.id)" @change="(checked: string | number | boolean) => toggleSelect(item.id, Boolean(checked))" />
-            <div class="m-card-title">
-              <strong>{{ item.name }}</strong>
-              <span>{{ item.description || '暂无描述' }}</span>
+          <div v-for="item in items" :key="item.id" class="m-card" @click="openEdit(item)">
+            <div class="m-card-top">
+              <div class="m-card-title">
+                <strong>{{ item.name }}</strong>
+                <span>{{ item.description || '暂无描述' }}</span>
+              </div>
+              <span class="switch-wrap" @click.stop>
+                <el-switch :model-value="item.status === 1" :loading="!!rowBusy[item.id]"
+                  :before-change="() => toggleStatus(item)" />
+              </span>
             </div>
-            <el-tag :type="item.status === 1 ? 'success' : 'info'" round size="small">{{ item.status === 1 ? '启用' : '停用' }}</el-tag>
-          </div>
-          <div class="m-card-meta">
-            <span>{{ item.category?.name || '未分类' }}</span>
-            <span>可借 <strong :class="{ 'is-zero': item.available_stock === 0 }">{{ item.available_stock }}</strong> / {{ item.total_stock }}</span>
-          </div>
-          <div class="m-card-actions">
-            <el-button size="small" @click="openEdit(item)">编辑</el-button>
-            <el-button size="small" :type="item.status === 1 ? 'danger' : 'success'" plain @click="toggleStatus(item)">
-              {{ item.status === 1 ? '停用' : '启用' }}
-            </el-button>
+            <div class="m-card-meta">
+              <span class="category-text">{{ item.category?.name || '未分类' }}</span>
+              <div class="stock-editor" @click.stop>
+                <button type="button" class="step-btn" :disabled="!!rowBusy[item.id] || item.available_stock === 0"
+                  aria-label="减少总库存" @click="adjustStock(item, -1)">−</button>
+                <div class="stock-numbers">
+                  <span class="stock-label">可借</span>
+                  <strong :class="{ zero: item.available_stock === 0 }">{{ item.available_stock }}</strong>
+                  <span>/ {{ item.total_stock }}</span>
+                </div>
+                <button type="button" class="step-btn" :disabled="!!rowBusy[item.id]"
+                  aria-label="增加总库存" @click="adjustStock(item, 1)">+</button>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="table-footer">
-        <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total" :page-sizes="[10, 20, 50]"
-          layout="total, sizes, prev, pager, next" background size="small"
-          @current-change="loadItems" @size-change="search" />
-      </div>
+        <div class="table-footer">
+          <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total"
+            :page-sizes="[10, 20, 50]" layout="total, sizes, prev, pager, next" background size="small"
+            @current-change="() => loadItems()" @size-change="handleSizeChange" />
+        </div>
+      </template>
     </el-card>
 
-    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑器材' : '新增器材'" width="min(520px, 92vw)"
+    <el-drawer v-model="drawerVisible" :title="editingId ? '编辑器材' : '新增器材'" size="min(460px, 100vw)"
       :close-on-click-modal="!saving" :show-close="!saving">
+      <div v-if="editingId" class="drawer-meta">
+        <div><span>编号</span><strong>#{{ editingId }}</strong></div>
+        <div><span>已借出</span><strong>{{ borrowedStock }} 件</strong></div>
+        <div><span>保存后可借</span><strong>{{ previewAvailable }} 件</strong></div>
+      </div>
       <el-alert v-if="formError" :title="formError" type="error" show-icon class="message" />
-      <el-form label-position="top" :disabled="saving">
+      <el-form label-position="top" :disabled="saving" @submit.prevent>
         <el-form-item label="器材名称" required>
-          <el-input v-model="form.name" maxlength="100" placeholder="例如：USB 数据线 Type-C" />
+          <el-input ref="nameInputRef" v-model="form.name" maxlength="100" placeholder="例如：USB 数据线 Type-C"
+            @keyup.enter="save(false)" />
         </el-form-item>
         <div class="form-row">
           <el-form-item label="分类" required>
@@ -320,30 +373,107 @@ onMounted(() => { loadCategories(); loadItems() })
           </el-form-item>
           <el-form-item label="总库存" required>
             <el-input-number v-model="form.total_stock" :min="0" :step="1" step-strictly style="width: 100%" />
-            <p v-if="editingId" class="form-hint">已借出 {{ borrowedStock }} 件，总库存不能少于该数量</p>
           </el-form-item>
         </div>
-        <el-form-item label="描述">
+        <p v-if="editingId" class="form-hint">已借出 {{ borrowedStock }} 件，总库存不能少于该数量</p>
+        <el-form-item label="描述" class="desc-item">
           <el-input v-model="form.description" type="textarea" :rows="3" placeholder="规格、配件、存放位置等（选填）" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button :disabled="saving" @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+        <div class="drawer-footer">
+          <template v-if="!editingId">
+            <el-button :disabled="saving" @click="save(true)">保存并继续添加</el-button>
+            <el-button type="primary" :loading="saving" @click="save(false)">保存</el-button>
+          </template>
+          <template v-else>
+            <el-button :disabled="saving" @click="drawerVisible = false">取消</el-button>
+            <el-button type="primary" :loading="saving" @click="save(false)">保存</el-button>
+          </template>
+        </div>
       </template>
-    </el-dialog>
+    </el-drawer>
   </div>
 </template>
 
 <style scoped>
+.filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.filter-search {
+  width: 230px;
+}
+
+.chips {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chips-divider {
+  width: 1px;
+  height: 18px;
+  background: #e4e9f2;
+}
+
+.chip {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: #667085;
+  font: inherit;
+  font-size: 13px;
+  line-height: 28px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.chip em {
+  margin-left: 4px;
+  font-style: normal;
+  font-size: 12px;
+  color: #98a2b3;
+}
+
+.chip:hover {
+  background: #f2f5fa;
+  color: #344054;
+}
+
+.chip.active {
+  background: #eaf0fb;
+  color: #142b5d;
+  font-weight: 600;
+}
+
+.chip.active em {
+  color: #40598c;
+}
+
+.inventory-table :deep(.el-table__row) {
+  cursor: pointer;
+}
+
+.inventory-table :deep(td.el-table__cell) {
+  padding: 10px 0;
+}
+
 .item-name {
   font-weight: 600;
   color: #1f2937;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .item-desc {
-  margin-top: 2px;
+  margin-top: 1px;
   font-size: 12px;
   color: var(--app-muted);
   white-space: nowrap;
@@ -351,44 +481,79 @@ onMounted(() => { loadCategories(); loadItems() })
   text-overflow: ellipsis;
 }
 
-.stock-cell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.category-text {
+  font-size: 13px;
+  color: #667085;
 }
 
-.stock-text {
-  min-width: 76px;
+.stock-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.step-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #344054;
+  font-size: 16px;
+  line-height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.step-btn:hover:not(:disabled) {
+  background: #eaf0fb;
+  border-color: #b4c0d8;
+  color: #142b5d;
+}
+
+.step-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.stock-numbers {
+  min-width: 58px;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 3px;
   font-size: 13px;
   color: var(--app-muted);
   white-space: nowrap;
 }
 
-.stock-text strong {
-  margin-right: 4px;
+.stock-numbers strong {
   font-size: 15px;
   color: #142b5d;
 }
 
-.stock-text strong.is-zero,
-.m-card-meta strong.is-zero {
+.stock-numbers strong.zero {
   color: #e5484d;
 }
 
-.stock-cell .el-progress {
-  flex: 1;
+.stock-label {
+  font-size: 12px;
 }
 
-.selection-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: #eef4ff;
-  color: #142b5d;
-  font-size: 13px;
+.switch-wrap {
+  display: inline-flex;
+}
+
+.row-arrow {
+  color: #c0c8d6;
+}
+
+.skeleton-wrap {
+  padding: 8px 0;
 }
 
 .empty-state {
@@ -407,19 +572,7 @@ onMounted(() => { loadCategories(); loadItems() })
 }
 
 .mobile-list {
-  min-height: 80px;
-}
-
-.mobile-batch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: #eef4ff;
-  color: #142b5d;
-  font-size: 13px;
+  min-height: 40px;
 }
 
 .m-card {
@@ -428,6 +581,7 @@ onMounted(() => { loadCategories(); loadItems() })
   border: 1px solid var(--app-border);
   border-radius: 12px;
   background: #ffffff;
+  cursor: pointer;
 }
 
 .m-card-top {
@@ -460,21 +614,40 @@ onMounted(() => { loadCategories(); loadItems() })
 
 .m-card-meta {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin: 10px 0;
-  font-size: 13px;
-  color: #475467;
+  margin-top: 10px;
 }
 
-.m-card-meta strong {
-  color: #142b5d;
+.table-footer {
+  padding-top: 14px;
 }
 
-.m-card-actions {
+.drawer-meta {
   display: flex;
-  justify-content: flex-end;
   gap: 8px;
+  margin-bottom: 16px;
+}
+
+.drawer-meta > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f4f6fa;
+}
+
+.drawer-meta span {
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.drawer-meta strong {
+  font-size: 14px;
+  color: #142b5d;
 }
 
 .form-row {
@@ -488,13 +661,48 @@ onMounted(() => { loadCategories(); loadItems() })
 }
 
 .form-hint {
-  margin: 4px 0 0;
+  margin: -6px 0 14px;
   font-size: 12px;
   line-height: 1.4;
   color: var(--app-muted);
 }
 
+.desc-item {
+  margin-bottom: 0;
+}
+
+.drawer-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 @media (max-width: 768px) {
+  .filter-search {
+    flex: 1 1 100%;
+    width: auto;
+  }
+
+  .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .chips-divider {
+    display: none;
+  }
+
+  .chip {
+    flex-shrink: 0;
+  }
+
   .form-row {
     flex-direction: column;
     gap: 0;
