@@ -23,8 +23,11 @@
         <template #default="{ row }"><el-tag :type="row.order.status === 3 ? 'success' : row.order.status === 4 ? 'info' : 'warning'">
           {{ orderStatusText(row.order.status) }}</el-tag></template>
       </el-table-column>
-      <el-table-column label="应还时间" width="170">
-        <template #default="{ row }">{{ formatDate(row.order.due_date) }}</template>
+      <el-table-column label="应还时间" width="190">
+        <template #default="{ row }">
+          {{ formatDate(row.order.due_date) }}
+          <el-tag v-if="isOverdue(row.order.due_date, row.order.status)" type="danger" size="small" class="overdue-tag">已逾期</el-tag>
+        </template>
       </el-table-column>
       <el-table-column label="创建时间" width="170">
         <template #default="{ row }">{{ formatDate(row.created_at) }}</template>
@@ -47,7 +50,10 @@
           <el-descriptions-item label="借用人">{{ detail.user_info?.name || detail.user_info?.username || '-' }}</el-descriptions-item>
           <el-descriptions-item label="订单状态">{{ orderStatusText(detail.status) }}</el-descriptions-item>
           <el-descriptions-item label="提交时间">{{ formatDate(detail.submit_at) }}</el-descriptions-item>
-          <el-descriptions-item label="应还时间">{{ formatDate(detail.due_date) }}</el-descriptions-item>
+          <el-descriptions-item label="应还时间">
+            {{ formatDate(detail.due_date) }}
+            <el-tag v-if="isOverdue(detail.due_date, detail.status)" type="danger" size="small" class="overdue-tag">已逾期</el-tag>
+          </el-descriptions-item>
           <el-descriptions-item label="审批管理员">{{ detail.admin_info?.name || detail.admin_info?.username || '-' }}</el-descriptions-item>
           <el-descriptions-item label="备注">{{ detail.remark || '-' }}</el-descriptions-item>
         </el-descriptions>
@@ -225,6 +231,9 @@ const acting = ref(false)
 function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleString('zh-CN') : '-'
 }
+function isOverdue(dueDate: string | null, status: number) {
+  return (status === 1 || status === 2) && !!dueDate && new Date(dueDate).getTime() < Date.now()
+}
 function orderStatusText(value: number) {
   return ORDER_STATUS[value] || `状态 ${value}`
 }
@@ -388,5 +397,8 @@ onMounted(loadRecords)
   margin: 0;
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+.overdue-tag {
+  margin-left: 6px;
 }
 </style>
