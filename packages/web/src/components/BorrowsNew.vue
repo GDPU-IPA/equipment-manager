@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { Search, ShoppingCart, CircleCheckFilled } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { currentUser } from '../session'
+import { flattenCategoryTree } from '../categories'
 
 interface Equipment {
   id: number
@@ -18,7 +19,9 @@ interface Equipment {
 
 interface Category {
   id: number
+  parent_id: number
   name: string
+  sort_order: number
 }
 
 interface CartLine {
@@ -56,6 +59,7 @@ const cartOpen = ref(false)
 const submitted = ref<SubmittedResult | null>(null)
 
 const hasFilter = computed(() => Boolean(keyword.value.trim() || categoryId.value !== undefined))
+const categoryRows = computed(() => flattenCategoryTree(categories.value))
 const cartCount = computed(() => cart.value.reduce((sum, line) => sum + line.borrow_qty, 0))
 
 function qtyOf(itemId: number) {
@@ -271,8 +275,9 @@ onMounted(() => {
           </el-input>
           <div class="chips" role="group" aria-label="分类筛选">
             <button type="button" class="chip" :class="{ active: categoryId === undefined }" @click="selectCategory(undefined)">全部分类</button>
-            <button v-for="category in categories" :key="category.id" type="button" class="chip"
-              :class="{ active: categoryId === category.id }" @click="selectCategory(category.id)">{{ category.name }}</button>
+            <button v-for="row in categoryRows" :key="row.category.id" type="button" class="chip"
+              :class="{ active: categoryId === row.category.id }" @click="selectCategory(row.category.id)">{{
+                row.depth > 0 ? row.path : row.category.name }}</button>
           </div>
         </div>
 

@@ -3,8 +3,9 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowRight, Box, Plus, Search } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
+import { flattenCategoryTree } from '../categories'
 
-interface Category { id: number; name: string; status: number }
+interface Category { id: number; parent_id: number; name: string; sort_order: number; status: number }
 interface Item { id: number; name: string; category_id: number; description: string | null; total_stock: number; available_stock: number; status: number; category?: Category }
 interface ItemForm { name: string; category_id?: number; description: string; total_stock: number }
 interface EquipSummary { total: number; available: number; out: number; disabled: number }
@@ -34,9 +35,10 @@ const nameInputRef = ref<{ focus: () => void }>()
 
 const hasFilter = computed(() => Boolean(keyword.value.trim() || categoryId.value !== undefined || state.value))
 const previewAvailable = computed(() => Math.max((form.value.total_stock || 0) - borrowedStock.value, 0))
-const activeCategories = computed(() => categories.value.filter(category => category.status !== 0))
-const formCategories = computed(() => categories.value.filter(category =>
-  category.status !== 0 || category.id === form.value.category_id))
+const categoryTree = computed(() => flattenCategoryTree(categories.value))
+const activeCategories = computed(() => categoryTree.value.filter(row => row.category.status !== 0))
+const formCategories = computed(() => categoryTree.value.filter(row =>
+  row.category.status !== 0 || row.category.id === form.value.category_id))
 
 async function loadCategories() {
   try {
@@ -269,8 +271,9 @@ onMounted(() => {
         </el-input>
         <div class="chips" role="group" aria-label="分类筛选">
           <button type="button" class="chip" :class="{ active: categoryId === undefined }" @click="selectCategory(undefined)">全部分类</button>
-          <button v-for="category in activeCategories" :key="category.id" type="button" class="chip"
-            :class="{ active: categoryId === category.id }" @click="selectCategory(category.id)">{{ category.name }}</button>
+          <button v-for="row in activeCategories" :key="row.category.id" type="button" class="chip"
+            :class="{ active: categoryId === row.category.id }" @click="selectCategory(row.category.id)">{{
+              row.depth > 0 ? row.path : row.category.name }}</button>
         </div>
         <span class="chips-divider"></span>
         <div class="chips" role="group" aria-label="状态筛选">
@@ -387,8 +390,8 @@ onMounted(() => {
         <div class="form-row">
           <el-form-item label="分类" required>
             <el-select v-model="form.category_id" placeholder="请选择分类" style="width: 100%">
-              <el-option v-for="category in formCategories" :key="category.id"
-                :label="category.status === 0 ? `${category.name}（已停用）` : category.name" :value="category.id" />
+              <el-option v-for="row in formCategories" :key="row.category.id"
+                :label="row.category.status === 0 ? `${row.path}（已停用）` : row.path" :value="row.category.id" />
             </el-select>
           </el-form-item>
           <el-form-item label="总库存" required>

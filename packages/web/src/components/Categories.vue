@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Collection, Plus } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse } from '../api'
+import { flattenCategoryTree } from '../categories'
 
 interface Category {
   id: number
@@ -103,10 +104,10 @@ const parentOptions = computed(() => {
     : undefined
   return [
     { id: 0, name: '顶级分类' },
-    ...categories.value
-      .filter(cat => cat.status === 1 && !excluded.has(cat.id))
-      .map(cat => ({ id: cat.id, name: categoryPath(cat) })),
-    ...(disabledParent ? [{ id: disabledParent.id, name: `${disabledParent.name}（已停用）` }] : []),
+    ...flattenCategoryTree(categories.value)
+      .filter(row => row.category.status === 1 && !excluded.has(row.category.id))
+      .map(row => ({ id: row.category.id, name: row.path })),
+    ...(disabledParent ? [{ id: disabledParent.id, name: `${categoryPath(disabledParent)}（已停用）` }] : []),
   ]
 })
 
