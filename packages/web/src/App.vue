@@ -85,7 +85,7 @@ async function logout() {
 
         <!-- 移动端的顶部栏和汉堡菜单 -->
         <el-header class="app-header">
-          <h2 style="margin-right: 28vw;" id="name">你好，{{ displayName }}</h2>
+          <h2 id="name">你好，{{ displayName }}</h2>
           <el-button class="hamburger" @click="drawerVisible = true">
             <el-icon>
               <HomeFilled />
@@ -152,9 +152,25 @@ async function logout() {
   #sidebar {
     display: none;
   }
-  .app-header{
+  .app-header {
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 12px 0 16px;
   }
+
+  #name {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 18px;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .hamburger {
     display: inline-flex;
   }
