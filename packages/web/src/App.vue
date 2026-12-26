@@ -66,7 +66,7 @@ async function logout() {
           <el-menu-item v-if="currentUser?.role === 'admin'" index="/item">设备中心</el-menu-item>
           <el-menu-item index="/borrows">借用记录</el-menu-item>
           <el-menu-item index="/borrows/new">器材借用</el-menu-item>
-          <!-- <el-menu-item index="/categories">器材分类</el-menu-item> -->
+          <el-menu-item v-if="currentUser?.role === 'admin'" index="/categories">器材分类</el-menu-item>
 
           <el-menu-item v-if="currentUser?.role === 'admin'" index="/users">人员管理</el-menu-item>
           <el-menu-item index="/account">账号信息</el-menu-item>
@@ -110,7 +110,7 @@ async function logout() {
         <el-menu-item v-if="currentUser?.role === 'admin'" index="/item">设备中心</el-menu-item>
         <el-menu-item index="/borrows">借用记录</el-menu-item>
         <el-menu-item index="/borrows/new">器材借用</el-menu-item>
-        <!-- <el-menu-item index="/categories">器材分类</el-menu-item> -->
+        <el-menu-item v-if="currentUser?.role === 'admin'" index="/categories">器材分类</el-menu-item>
 
         <el-menu-item v-if="currentUser?.role === 'admin'" index="/users">人员管理</el-menu-item>
         <el-menu-item index="/account">账号信息</el-menu-item>
