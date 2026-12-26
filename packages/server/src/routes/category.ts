@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import type { Prisma as PrismaTypes } from '../db.js';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
+import type { AuthenticatedRequest } from '../auth/require-auth.js';
 
 const router: Router = express.Router();
 
@@ -15,6 +16,7 @@ const categorySelect = {
   name: true,
   sort_order: true,
   icon: true,
+  status: true,
 } satisfies PrismaTypes.ItemCategorySelect;
 
 const parseId = (raw: unknown): number | null => {
@@ -39,11 +41,13 @@ async function validateParent(parentId: number, categoryId?: number): Promise<bo
   return true;
 }
 
-// GET /api/categories
-router.get('/', async (_req: Request, res: Response) => {
+// GET /api/categories?all=1（管理员可同时看到停用分类）
+router.get('/', async (req: Request, res: Response) => {
+  const includeDisabled = req.query.all === '1'
+    && (req as AuthenticatedRequest).user.role === 'admin';
   const categories = await prisma.itemCategory.findMany({
-    where: { status: 1 },
-    orderBy: [{ parent_id: 'asc' }, { sort_order: 'asc' }],
+    where: includeDisabled ? {} : { status: 1 },
+    orderBy: [{ parent_id: 'asc' }, { sort_order: 'asc' }, { id: 'asc' }],
     select: categorySelect,
   });
   res.json({ code: 200, msg: 'success', data: categories });
