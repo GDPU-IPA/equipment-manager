@@ -33,3 +33,19 @@ export function finishProgress() {
     el.style.width = '0'
   }, 400)
 }
+
+export function showRouteError(title: string, detail: string) {
+  if (document.querySelector('.route-error')) return
+  const box = document.createElement('div')
+  box.className = 'route-error'
+  const heading = document.createElement('strong')
+  heading.textContent = title
+  const text = document.createElement('p')
+  text.textContent = detail
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.textContent = '刷新页面'
+  button.addEventListener('click', () => window.location.reload())
+  box.append(heading, text, button)
+  document.body.appendChild(box)
+}
