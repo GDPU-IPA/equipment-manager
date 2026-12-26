@@ -52,6 +52,12 @@ export async function registerUser(req: Request, res: Response) {
     res.status(400).json({ code: 400, msg: 'profile_with_name_is_required', data: null });
     return;
   }
+  const profileFields = profile as Record<string, string>;
+  if ((profileFields.name ?? '').trim().length > 50
+    || Object.values(profileFields).some((field) => field.length > 255)) {
+    res.status(400).json({ code: 400, msg: 'profile_field_too_long', data: null });
+    return;
+  }
   if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {
     res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
     return;
