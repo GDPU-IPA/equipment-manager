@@ -32,6 +32,7 @@ const rowBusy = ref<Record<number, boolean>>({})
 
 const drawerVisible = ref(false)
 const editingId = ref<number>()
+const originalParentId = ref(0)
 const saving = ref(false)
 const formError = ref('')
 const form = ref<CategoryForm>({ name: '', parent_id: 0, sort_order: 0 })
@@ -78,13 +79,34 @@ function collectDescendants(rootId: number) {
   return found
 }
 
+function categoryPath(cat: Category) {
+  const names: string[] = []
+  const seen = new Set<number>()
+  let current: Category | undefined = cat
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id)
+    names.unshift(current.name)
+    const parentId: number = current.parent_id
+    current = parentId === 0 ? undefined : categories.value.find(item => item.id === parentId)
+  }
+  return names.join(' / ')
+}
+
 const parentOptions = computed(() => {
   const excluded = editingId.value ? collectDescendants(editingId.value) : new Set<number>()
+  const currentParentId = editingId.value
+    ? categories.value.find(cat => cat.id === editingId.value)?.parent_id
+    : undefined
+  const disabledParent = currentParentId && currentParentId !== 0
+    && !categories.value.some(cat => cat.id === currentParentId && cat.status === 1)
+    ? categories.value.find(cat => cat.id === currentParentId)
+    : undefined
   return [
     { id: 0, name: '顶级分类' },
     ...categories.value
       .filter(cat => cat.status === 1 && !excluded.has(cat.id))
-      .map(cat => ({ id: cat.id, name: cat.name })),
+      .map(cat => ({ id: cat.id, name: categoryPath(cat) })),
+    ...(disabledParent ? [{ id: disabledParent.id, name: `${disabledParent.name}（已停用）` }] : []),
   ]
 })
 
@@ -106,6 +128,7 @@ async function loadCategories(silent = false) {
 
 function openCreate(parentId = 0) {
   editingId.value = undefined
+  originalParentId.value = 0
   formError.value = ''
   form.value = { name: '', parent_id: parentId, sort_order: 0 }
   drawerVisible.value = true
@@ -113,6 +136,7 @@ function openCreate(parentId = 0) {
 
 function openEdit(cat: Category) {
   editingId.value = cat.id
+  originalParentId.value = cat.parent_id
   formError.value = ''
   form.value = { name: cat.name, parent_id: cat.parent_id, sort_order: cat.sort_order }
   drawerVisible.value = true
@@ -137,10 +161,12 @@ async function save() {
   }
   saving.value = true
   try {
-    const payload = {
-      parent_id: form.value.parent_id,
+    const payload: { name: string; sort_order: number; parent_id?: number } = {
       name,
       sort_order: form.value.sort_order,
+    }
+    if (!editingId.value || form.value.parent_id !== originalParentId.value) {
+      payload.parent_id = form.value.parent_id
     }
     if (editingId.value) await api.patch(`/categories/${editingId.value}`, payload)
     else await api.post('/categories', payload)
