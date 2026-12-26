@@ -14,20 +14,19 @@ async function loadSummary() {
   loading.value = true
   error.value = ''
   try {
-    const [equipments, borrows, categories] = await Promise.all([
+    const users = currentUser.value?.role === 'admin'
+      ? api.get<ApiResponse<PageData<unknown>>>('/user', { params: { pageSize: 1 } })
+      : null
+    const [equipments, borrows, categories, userResult] = await Promise.all([
       api.get<ApiResponse<PageData<unknown>>>('/equipments', { params: { pageSize: 1 } }),
       api.get<ApiResponse<PageData<unknown>>>('/borrows', { params: { pageSize: 1 } }),
       api.get<ApiResponse<unknown[]>>('/categories'),
+      users,
     ])
     equipmentTotal.value = equipments.data.data.total
     borrowTotal.value = borrows.data.data.total
     categoryTotal.value = categories.data.data.length
-    if (currentUser.value?.role === 'admin') {
-      const users = await api.get<ApiResponse<PageData<unknown>>>('/user', { params: { pageSize: 1 } })
-      userTotal.value = users.data.data.total
-    } else {
-      userTotal.value = 0
-    }
+    userTotal.value = userResult ? userResult.data.data.total : 0
   } catch (reason) { error.value = errorMessage(reason) }
   finally { loading.value = false }
 }
@@ -42,13 +41,13 @@ onMounted(loadSummary)
     </div>
     <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
     <el-row :gutter="20">
-      <el-col :xs="24" :sm="12" :lg="6"><el-card shadow="hover" class="statistic-card"><el-statistic title="器材数量"
+      <el-col :xs="12" :sm="12" :lg="6"><el-card shadow="hover" class="statistic-card"><el-statistic title="器材数量"
             :value="equipmentTotal" /></el-card></el-col>
-      <el-col :xs="24" :sm="12" :lg="6"><el-card shadow="hover" class="statistic-card"><el-statistic title="借用明细"
+      <el-col :xs="12" :sm="12" :lg="6"><el-card shadow="hover" class="statistic-card"><el-statistic title="借用明细"
             :value="borrowTotal" /></el-card></el-col>
-      <el-col v-if="currentUser?.role === 'admin'" :xs="24" :sm="12" :lg="6"><el-card shadow="hover" class="statistic-card"><el-statistic
+      <el-col v-if="currentUser?.role === 'admin'" :xs="12" :sm="12" :lg="6"><el-card shadow="hover" class="statistic-card"><el-statistic
             title="用户数量" :value="userTotal" /></el-card></el-col>
-      <el-col :xs="24" :sm="12" :lg="6"><el-card shadow="hover" class="statistic-card"><el-statistic title="启用分类"
+      <el-col :xs="12" :sm="12" :lg="6"><el-card shadow="hover" class="statistic-card"><el-statistic title="启用分类"
             :value="categoryTotal" /></el-card></el-col>
     </el-row>
     <el-card shadow="never"><template #header><strong>快捷入口</strong></template>
@@ -70,6 +69,19 @@ onMounted(loadSummary)
 
 .el-col {
   margin-bottom: 20px;
+}
+
+@media (max-width: 768px) {
+  .el-row {
+    margin-left: -6px !important;
+    margin-right: -6px !important;
+  }
+
+  .el-col {
+    margin-bottom: 12px;
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+  }
 }
 
 .el-card {
