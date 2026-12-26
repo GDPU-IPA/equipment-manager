@@ -135,14 +135,14 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
         return;
     }
 
-    const current = await prisma.item.findUnique({ where: { id }, select: { total_stock: true, available_stock: true } });
+    const current = await prisma.item.findUnique({ where: { id }, select: { id: true } });
     if (!current) {
         res.status(404).json({ code: 404, msg: 'equipment_not_found', data: null });
         return;
     }
 
     const body = req.body ?? {};
-    const { name, category_id, description, total_stock, available_stock, status } = body;
+    const { name, category_id, description, total_stock, status } = body;
     const data: Prisma.ItemUpdateInput = {};
 
     if (name !== undefined) {
@@ -176,18 +176,17 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
         res.status(400).json({ code: 400, msg: 'total_stock_must_be_non_negative', data: null });
         return;
     }
-    if (available_stock !== undefined && (!Number.isInteger(available_stock) || available_stock < 0)) {
-        res.status(400).json({ code: 400, msg: 'available_stock_must_be_non_negative', data: null });
-        return;
-    }
     if (status !== undefined && status !== 0 && status !== 1) {
         res.status(400).json({ code: 400, msg: 'status_must_be_0_or_1', data: null });
         return;
     }
 
-    const borrowed = current.total_stock - current.available_stock;
-    const nextTotal = total_stock ?? current.total_stock;
-    if (nextTotal < borrowed) {
+    const activeLines = await prisma.borrowOrderItem.findMany({
+        where: { item_id: id, order: { status: { in: [1, 2] } } },
+        select: { borrow_qty: true, returned_qty: true },
+    });
+    const borrowed = activeLines.reduce((sum, line) => sum + (line.borrow_qty - line.returned_qty), 0);
+    if (total_stock !== undefined && total_stock < borrowed) {
         res.status(400).json({
             code: 400,
             msg: 'total_stock_cannot_be_less_than_borrowed',
@@ -197,19 +196,7 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
     }
     if (total_stock !== undefined) {
         data.total_stock = total_stock;
-    }
-    if (available_stock !== undefined) {
-        if (available_stock + borrowed > nextTotal) {
-            res.status(400).json({
-                code: 400,
-                msg: 'available_stock_and_borrowed_stock_exceed_total_stock',
-                data: { borrowed },
-            });
-            return;
-        }
-        data.available_stock = available_stock;
-    } else if (total_stock !== undefined) {
-        data.available_stock = nextTotal - borrowed;
+        data.available_stock = total_stock - borrowed;
     }
     if (status !== undefined) {
         data.status = status;
