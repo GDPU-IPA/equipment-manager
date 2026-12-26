@@ -176,7 +176,9 @@ function disablePastDate(date: Date) {
   return date.getTime() < today.getTime()
 }
 
+let ordersReq = 0
 async function loadOrders(silent = false) {
+  const req = ++ordersReq
   if (!silent) loading.value = true
   if (!silent) error.value = ''
   try {
@@ -188,19 +190,25 @@ async function loadOrders(silent = false) {
         mine: mineMode.value ? '1' : undefined,
       },
     })
+    if (req !== ordersReq) return
     const result = data.data
+    if (!result.list.length && result.total > 0 && page.value > 1) {
+      page.value = Math.ceil(result.total / pageSize.value)
+      return loadOrders(silent)
+    }
     orders.value = result.list
     total.value = result.total
     counts.value = result.counts
     scope.value = result.scope
   } catch (reason) {
+    if (req !== ordersReq) return
     if (!silent) {
       error.value = errorMessage(reason)
       orders.value = []
       total.value = 0
     }
   } finally {
-    if (!silent) loading.value = false
+    if (req === ordersReq && !silent) loading.value = false
   }
 }
 
