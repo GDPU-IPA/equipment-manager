@@ -357,7 +357,15 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
             remark: entry.remark?.trim() || null,
           },
         });
-        if (entry.item_condition !== 3) {
+        if (entry.item_condition === 3) {
+          const stock = await tx.item.updateMany({
+            where: { id: entry.item_id, total_stock: { gte: entry.return_qty } },
+            data: { total_stock: { decrement: entry.return_qty } },
+          });
+          if (stock.count === 0) {
+            throw new BorrowOperationError(409, 409, 'total_stock_cannot_be_reduced');
+          }
+        } else {
           await tx.item.update({ where: { id: entry.item_id }, data: { available_stock: { increment: entry.return_qty } } });
         }
         line.returned_qty += entry.return_qty;

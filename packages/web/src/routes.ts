@@ -37,7 +37,8 @@ const routes: RouteRecordRaw[] = [
     },
     {
         path: '/categories',
-        component: () => import('./components/Categories.vue')
+        component: () => import('./components/Categories.vue'),
+        meta: { admin: true }
     }
 
 
