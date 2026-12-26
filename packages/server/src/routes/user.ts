@@ -265,10 +265,15 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
   const pageSize = Math.min(Math.max(Number(req.query.pageSize) || 20, 1), 100);
 
   const role = typeof req.query.role === 'string' ? req.query.role.trim() : '';
-  const status = Number(req.query.status);
+  const rawStatus = req.query.status;
+  const status = rawStatus === undefined || rawStatus === '' ? undefined : Number(rawStatus);
+  if (status !== undefined && !Number.isInteger(status)) {
+    res.status(400).json({ code: 400, msg: 'invalid_status', data: null });
+    return;
+  }
   const where: PrismaTypes.UserWhereInput = {
     ...(role ? { role } : {}),
-    ...(Number.isInteger(status) ? { status } : {}),
+    ...(status !== undefined ? { status } : {}),
   };
 
   const [total, list] = await prisma.$transaction([

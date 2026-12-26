@@ -62,7 +62,8 @@ function validateReturns(returns: unknown): returns is Array<{
 router.get('/', async (req: Request, res: Response) => {
   const page = Math.max(Math.floor(Number(req.query.page)) || 1, 1);
   const pageSize = Math.min(Math.max(Math.floor(Number(req.query.pageSize)) || 20, 1), 100);
-  const status = req.query.status === undefined ? null : Number(req.query.status);
+  const rawStatus = req.query.status;
+  const status = rawStatus === undefined || rawStatus === '' ? null : Number(rawStatus);
   if (status !== null && ![0, 1, 2, 3, 4].includes(status)) {
     res.status(400).json({ code: 400, msg: 'invalid_borrow_status', data: null });
     return;
