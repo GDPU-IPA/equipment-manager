@@ -102,16 +102,29 @@ router.patch('/me', async (req: Request, res: Response) => {
     return;
   }
 
+  const existing = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { status: true, profile: true },
+  });
+  if (!existing || existing.status !== 1) {
+    res.status(401).json({ code: 401, msg: 'user_not_active', data: null });
+    return;
+  }
+  const baseProfile = existing.profile && typeof existing.profile === 'object' && !Array.isArray(existing.profile)
+    ? existing.profile as Record<string, unknown>
+    : {};
+
   try {
     const user = await prisma.user.update({
       where: { id: userId },
       data: {
         username: normalizedUsername,
         profile: {
+          ...baseProfile,
           name: normalizedName,
           email: typeof email === 'string' ? email.trim() : '',
           phone: typeof phone === 'string' ? phone.trim() : '',
-        },
+        } as Prisma.InputJsonValue,
       },
       select: userSelect,
     });
