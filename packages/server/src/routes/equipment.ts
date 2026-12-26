@@ -33,11 +33,17 @@ const itemSelect = {
 
 // GET /api/equipments?page=1&pageSize=20&name=万用表&category_id=5
 router.get('/', async (req: Request, res: Response) => {
-    const page = Math.max(Math.floor(Number(req.query.page)) || 1, 1);
+    const page = Math.min(Math.max(Math.floor(Number(req.query.page)) || 1, 1), 1_000_000);
     const pageSize = Math.min(Math.max(Math.floor(Number(req.query.pageSize)) || 20, 1), 100);
 
     const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
-    const categoryId = Number(req.query.category_id);
+    const rawCategoryId = req.query.category_id;
+    const categoryId = Number(rawCategoryId);
+    if (rawCategoryId !== undefined && rawCategoryId !== ''
+        && (!Number.isInteger(categoryId) || categoryId <= 0 || categoryId > INT4_MAX)) {
+        res.status(400).json({ code: 400, msg: 'invalid_category_id', data: null });
+        return;
+    }
     const rawStatus = req.query.status;
     const status = rawStatus === undefined || rawStatus === '' ? null : Number(rawStatus);
     if (status !== null && status !== 0 && status !== 1) {
@@ -81,7 +87,13 @@ router.get('/', async (req: Request, res: Response) => {
 // GET /api/equipments/summary?name=&category_id=
 router.get('/summary', async (req: Request, res: Response) => {
     const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
-    const categoryId = Number(req.query.category_id);
+    const rawCategoryId = req.query.category_id;
+    const categoryId = Number(rawCategoryId);
+    if (rawCategoryId !== undefined && rawCategoryId !== ''
+        && (!Number.isInteger(categoryId) || categoryId <= 0 || categoryId > INT4_MAX)) {
+        res.status(400).json({ code: 400, msg: 'invalid_category_id', data: null });
+        return;
+    }
 
     const conditions: PrismaClient.Sql[] = [];
     if (name) conditions.push(PrismaClient.sql`name ILIKE ${`%${escapeLike(name)}%`}`);

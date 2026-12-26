@@ -4,7 +4,7 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { errorMessage } from '../api'
 import { clearSession, currentUser, loadCurrentUser } from '../session'
-import { finishProgress, startProgress } from '../progress'
+import { finishProgress, showRouteError, startProgress } from '../progress'
 
 
 const router = createRouter({
@@ -40,10 +40,20 @@ router.afterEach(to => {
         } else {
             preload()
         }
-    }, 1500)
+    }, 800)
 })
 
-router.onError(finishProgress)
+const CHUNK_ERROR = /dynamically imported module|Importing a module script failed|Loading chunk/i
+
+router.onError(error => {
+    finishProgress()
+    const message = error instanceof Error ? error.message : String(error)
+    if (CHUNK_ERROR.test(message)) {
+        showRouteError('页面资源已更新', '请刷新页面加载最新版本后继续使用。')
+    } else {
+        showRouteError('页面加载失败', '请检查网络连接后刷新重试。')
+    }
+})
 
 router.beforeEach(async (to, from) => {
     if (to.path !== from.path) startProgress()
@@ -60,7 +70,7 @@ router.beforeEach(async (to, from) => {
                 return '/login'
             }
             ElMessage.error(errorMessage(error))
-            return false
+            throw error
         }
     }
     if (to.meta.admin && user.role !== 'admin') return '/'

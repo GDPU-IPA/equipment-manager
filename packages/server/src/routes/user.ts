@@ -277,8 +277,8 @@ router.patch('/:id/profile', requireAdmin, async (req: Request, res: Response) =
 });
 
 router.get('/', requireAdmin, async (req: Request, res: Response) => {
-  const page = Math.max(Number(req.query.page) || 1, 1);
-  const pageSize = Math.min(Math.max(Number(req.query.pageSize) || 20, 1), 100);
+  const page = Math.min(Math.max(Math.floor(Number(req.query.page)) || 1, 1), 1_000_000);
+  const pageSize = Math.min(Math.max(Math.floor(Number(req.query.pageSize)) || 20, 1), 100);
 
   const role = typeof req.query.role === 'string' ? req.query.role.trim() : '';
   const rawStatus = req.query.status;
