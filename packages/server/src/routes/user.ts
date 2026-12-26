@@ -194,6 +194,31 @@ router.patch('/:id/role', requireAdmin, async (req: Request, res: Response) => {
   res.json({ code: 200, msg: 'success', data: user });
 });
 
+router.patch('/:id/profile', requireAdmin, async (req: Request, res: Response) => {
+  const id = parseId(req.params.id);
+  const profile = req.body?.profile;
+  if (id === null) {
+    res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
+    return;
+  }
+  if (!isProfile(profile) || (profile.name ?? '').trim().length > 50
+    || Object.values(profile).some((field) => field.length > 255)) {
+    res.status(400).json({ code: 400, msg: 'profile_with_name_is_required', data: null });
+    return;
+  }
+
+  const result = await prisma.user.updateMany({
+    where: { id },
+    data: { profile: profile as Prisma.InputJsonValue },
+  });
+  if (result.count === 0) {
+    res.status(404).json({ code: 404, msg: 'user_not_found', data: null });
+    return;
+  }
+  const user = await prisma.user.findUnique({ where: { id }, select: userSelect });
+  res.json({ code: 200, msg: 'success', data: user });
+});
+
 router.get('/', requireAdmin, async (req: Request, res: Response) => {
   const page = Math.max(Number(req.query.page) || 1, 1);
   const pageSize = Math.min(Math.max(Number(req.query.pageSize) || 20, 1), 100);
