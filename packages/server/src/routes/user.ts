@@ -197,6 +197,10 @@ router.patch('/:id/role', requireAdmin, async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: 'invalid_role', data: null });
     return;
   }
+  if (id === Number((req as AuthenticatedRequest).user.sub) && role !== 'admin') {
+    res.status(400).json({ code: 400, msg: 'cannot_demote_yourself', data: null });
+    return;
+  }
 
   const result = await prisma.user.updateMany({ where: { id }, data: { role } });
   if (result.count === 0) {
