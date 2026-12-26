@@ -81,7 +81,7 @@ async function updateRole() {
 async function resetPassword() {
   if (saving.value || !resetting.value) return
   resetError.value = ''
-  if (newPassword.value.length <= 8 || newPassword.value !== confirmation.value) {
+  if (newPassword.value.length < 8 || newPassword.value !== confirmation.value) {
     resetError.value = '密码需为 8-16 位，仅可使用字母、数字和 $@!%*?.&_-，且必须包含大写字母、小写字母、数字和符号'
     return
   }
