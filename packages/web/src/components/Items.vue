@@ -164,8 +164,8 @@ onMounted(() => { loadCategories(); loadItems() })
     </template>
     <el-form inline class="filters">
       <el-form-item label="名称"><el-input v-model="name" clearable placeholder="器材名称"
-          @keyup.enter="search" /></el-form-item>
-      <el-form-item label="分类"><el-select v-model="categoryId" clearable placeholder="全部"
+          @keyup.enter="search" @clear="search" /></el-form-item>
+      <el-form-item label="分类"><el-select v-model="categoryId" clearable placeholder="全部" @change="search"
           style="width: 160px"><el-option v-for="category in categories" :key="category.id" :label="category.name"
             :value="category.id" /></el-select></el-form-item>
       <el-form-item><el-button type="primary" @click="search">查询</el-button></el-form-item>

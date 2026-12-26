@@ -3,7 +3,7 @@
     <template #header><strong>借用记录</strong></template>
     <el-form inline class="filters">
       <el-form-item label="订单状态">
-        <el-select v-model="status" clearable placeholder="全部" style="width: 140px">
+        <el-select v-model="status" clearable placeholder="全部" style="width: 140px" @change="search">
           <el-option v-for="(label, value) in ORDER_STATUS" :key="value" :label="label" :value="Number(value)" />
         </el-select>
       </el-form-item>
