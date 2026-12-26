@@ -17,7 +17,9 @@ type RouteLoader = () => Promise<unknown>
 export function prefetchRoute(path: string) {
     for (const record of router.resolve(path).matched) {
         for (const component of Object.values(record.components ?? {})) {
-            if (typeof component === 'function') void (component as RouteLoader)()
+            if (typeof component === 'function') {
+                void (component as RouteLoader)().catch(() => {})
+            }
         }
     }
 }
