@@ -55,7 +55,7 @@ async function login() {
       password: password.value,
     }
     if (mode.value === 'register') {
-      const registration = { ...credentials, profile: { name: credentials.username } }
+      const registration = { ...credentials, profile: { name: name.value.trim() } }
       const { data } = await api.post<ApiResponse<unknown>>('/users', registration)
       if (data.code !== 201) throw new Error(data.msg || '注册失败')
       mode.value = 'login'
