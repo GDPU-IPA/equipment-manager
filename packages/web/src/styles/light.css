@@ -122,6 +122,18 @@ body,
   font-weight: 500;
 }
 
+.route-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 3000;
+  height: 3px;
+  width: 0;
+  opacity: 0;
+  background: #142b5d;
+  pointer-events: none;
+}
+
 /* #sidebar {
   width: 200px !important;
 

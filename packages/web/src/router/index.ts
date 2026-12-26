@@ -4,6 +4,7 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { errorMessage } from '../api'
 import { clearSession, currentUser, loadCurrentUser } from '../session'
+import { finishProgress, startProgress } from '../progress'
 
 
 const router = createRouter({
@@ -24,6 +25,7 @@ export function prefetchRoute(path: string) {
 let prefetched = false
 
 router.afterEach(to => {
+    finishProgress()
     if (prefetched || to.meta.layout === 'auth') return
     prefetched = true
     const paths = currentUser.value?.role === 'admin'
@@ -39,7 +41,10 @@ router.afterEach(to => {
     }, 1500)
 })
 
-router.beforeEach(async to => {
+router.onError(finishProgress)
+
+router.beforeEach(async (to, from) => {
+    if (to.path !== from.path) startProgress()
     prefetchRoute(to.fullPath)
     if (to.meta.layout === 'auth') return true
     if (!localStorage.getItem('token')) return '/login'
