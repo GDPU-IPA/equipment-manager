@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // import {ref} from 'vue'
 import { computed, onMounted, ref } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { currentUser } from '../session'
 
@@ -54,6 +54,7 @@ async function batchUpdateStatus(status: 0 | 1) {
     selectedIds.value = []
     batchMode.value = false
     await loadItems()
+    ElMessage.success(status === 1 ? '已批量启用器材' : '已批量停用器材')
   } catch (reason) {
     error.value = errorMessage(reason)
   } finally {
@@ -117,6 +118,7 @@ async function save() {
     else await api.post('/equipments', form.value)
     dialogVisible.value = false
     await loadItems()
+    ElMessage.success('器材已保存')
   } catch (reason) { formError.value = errorMessage(reason) }
   finally { saving.value = false }
 }

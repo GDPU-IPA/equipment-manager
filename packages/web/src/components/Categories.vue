@@ -58,7 +58,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse } from '../api'
 
 interface Category {
@@ -146,6 +146,7 @@ async function save() {
     else await api.post('/categories', payload)
     dialogVisible.value = false
     await loadCategories()
+    ElMessage.success('分类已保存')
   } catch (reason) {
     formError.value = errorMessage(reason)
   } finally {
@@ -167,6 +168,7 @@ async function toggleStatus(row: Category) {
   try {
     await api.patch(`/categories/${row.id}/status`, { status: 0 })
     await loadCategories()
+    ElMessage.success('分类已停用')
   } catch (reason) {
     error.value = errorMessage(reason)
   }
