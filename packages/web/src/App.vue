@@ -39,7 +39,7 @@ const menuGroups = computed(() => {
     {
       label: '器材',
       items: [
-        ...(admin ? [{ path: '/item', label: '设备中心', icon: Monitor }] : []),
+        ...(admin ? [{ path: '/item', label: '器材管理', icon: Monitor }] : []),
         { path: '/borrows/new', label: '器材借用', icon: ShoppingCart },
         { path: '/borrows', label: '借用记录', icon: Tickets },
         ...(admin ? [{ path: '/categories', label: '器材分类', icon: Collection }] : []),
@@ -57,6 +57,7 @@ async function logout() {
   if (loggingOut.value) return
   loggingOut.value = true
   logoutError.value = ''
+  drawerVisible.value = false
   try {
     await api.post('/sessions/current')
     clearSession()
