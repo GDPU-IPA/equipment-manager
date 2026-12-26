@@ -116,6 +116,20 @@ router.patch('/:id/status', requireAdmin, async (req: Request, res: Response) =>
     res.status(400).json({ code: 400, msg: 'status_must_be_0_or_1', data: null });
     return;
   }
+  if (status === 0) {
+    const [activeItems, activeChildren] = await Promise.all([
+      prisma.item.count({ where: { category_id: id, status: 1 } }),
+      prisma.itemCategory.count({ where: { parent_id: id, status: 1 } }),
+    ]);
+    if (activeItems > 0 || activeChildren > 0) {
+      res.status(409).json({
+        code: 409,
+        msg: 'category_has_active_items_or_children',
+        data: { items: activeItems, children: activeChildren },
+      });
+      return;
+    }
+  }
 
   const result = await prisma.itemCategory.updateMany({ where: { id }, data: { status } });
   if (result.count === 0) {
