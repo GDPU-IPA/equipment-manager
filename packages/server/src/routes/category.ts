@@ -7,6 +7,8 @@ import { requireAdmin } from '../auth/require-auth.js';
 
 const router: Router = express.Router();
 
+const INT4_MAX = 2147483647;
+
 const categorySelect = {
   id: true,
   parent_id: true,
@@ -17,7 +19,7 @@ const categorySelect = {
 
 const parseId = (raw: unknown): number | null => {
   const id = Number(raw);
-  return Number.isInteger(id) && id > 0 ? id : null;
+  return Number.isInteger(id) && id > 0 && id <= INT4_MAX ? id : null;
 };
 
 async function validateParent(parentId: number, categoryId?: number): Promise<boolean> {
@@ -64,7 +66,7 @@ router.get('/:id', async (req: Request, res: Response) => {
 
 router.post('/', requireAdmin, async (req: Request, res: Response) => {
   const { parent_id: parentId, name, sort_order: sortOrder, icon } = req.body ?? {};
-  if (!Number.isInteger(parentId) || parentId < 0) {
+  if (!Number.isInteger(parentId) || parentId < 0 || parentId > INT4_MAX) {
     res.status(400).json({ code: 400, msg: 'parent_id_must_be_non_negative', data: null });
     return;
   }
@@ -72,7 +74,7 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: 'name_is_required_or_too_long', data: null });
     return;
   }
-  if (sortOrder !== undefined && !Number.isInteger(sortOrder)) {
+  if (sortOrder !== undefined && (!Number.isInteger(sortOrder) || Math.abs(sortOrder) > INT4_MAX)) {
     res.status(400).json({ code: 400, msg: 'sort_order_must_be_an_integer', data: null });
     return;
   }
@@ -154,7 +156,7 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
 
   const data: PrismaTypes.ItemCategoryUpdateInput = {};
   if (parentId !== undefined) {
-    if (!Number.isInteger(parentId) || parentId < 0 || !(await validateParent(parentId, id))) {
+    if (!Number.isInteger(parentId) || parentId < 0 || parentId > INT4_MAX || !(await validateParent(parentId, id))) {
       res.status(400).json({ code: 400, msg: 'invalid_parent_category', data: null });
       return;
     }
@@ -168,7 +170,7 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
     data.name = name.trim();
   }
   if (sortOrder !== undefined) {
-    if (!Number.isInteger(sortOrder)) {
+    if (!Number.isInteger(sortOrder) || Math.abs(sortOrder) > INT4_MAX) {
       res.status(400).json({ code: 400, msg: 'sort_order_must_be_an_integer', data: null });
       return;
     }
