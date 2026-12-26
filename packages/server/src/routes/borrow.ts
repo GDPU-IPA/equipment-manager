@@ -143,6 +143,96 @@ router.post('/', async (req: Request, res: Response) => {
   res.status(201).json({ code: 201, msg: 'success', data: created });
 });
 
+// GET /api/borrows/orders?scope=pending&page=1&pageSize=10
+const BORROW_SCOPE_STATUS: Record<string, number[] | null> = {
+  pending: [0],
+  borrowed: [1, 2],
+  returned: [3],
+  cancelled: [4],
+  all: null,
+};
+
+router.get('/orders', async (req: Request, res: Response) => {
+  const page = Math.max(Math.floor(Number(req.query.page)) || 1, 1);
+  const pageSize = Math.min(Math.max(Math.floor(Number(req.query.pageSize)) || 10, 1), 50);
+  const requestedScope = typeof req.query.scope === 'string' ? req.query.scope : '';
+  if (requestedScope && !(requestedScope in BORROW_SCOPE_STATUS)) {
+    res.status(400).json({ code: 400, msg: 'invalid_borrow_scope', data: null });
+    return;
+  }
+
+  const user = (req as AuthenticatedRequest).user;
+  const userWhere: PrismaTypes.BorrowOrderWhereInput =
+    user.role === 'admin' ? {} : { user_id: Number(user.sub) };
+
+  const grouped = await prisma.borrowOrder.groupBy({
+    by: ['status'],
+    where: userWhere,
+    _count: { _all: true },
+  });
+  const counts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0 };
+  for (const row of grouped) {
+    const amount = row._count._all;
+    counts.all += amount;
+    if (row.status === 0) counts.pending += amount;
+    else if (row.status === 1 || row.status === 2) counts.borrowed += amount;
+    else if (row.status === 3) counts.returned += amount;
+    else if (row.status === 4) counts.cancelled += amount;
+  }
+  const scope = requestedScope
+    || (counts.pending > 0 ? 'pending' : counts.borrowed > 0 ? 'borrowed' : 'all');
+  const statusList = BORROW_SCOPE_STATUS[scope];
+  const where: PrismaTypes.BorrowOrderWhereInput = {
+    ...userWhere,
+    ...(statusList ? { status: { in: statusList } } : {}),
+  };
+
+  const [total, orders] = await prisma.$transaction([
+    prisma.borrowOrder.count({ where }),
+    prisma.borrowOrder.findMany({
+      where,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      orderBy: scope === 'pending'
+        ? [{ submit_at: 'asc' }, { id: 'asc' }]
+        : [{ submit_at: 'desc' }, { id: 'desc' }],
+      include: {
+        user: { select: { username: true, profile: true } },
+        order_items: {
+          include: { item: { select: { id: true, name: true } } },
+          orderBy: { id: 'asc' },
+        },
+      },
+    }),
+  ]);
+
+  const list = orders.map((order) => {
+    const profile = order.user.profile;
+    const profileName = profile && typeof profile === 'object' && !Array.isArray(profile)
+      && typeof (profile as Record<string, unknown>).name === 'string'
+      ? String((profile as Record<string, unknown>).name).trim()
+      : '';
+    return {
+      id: order.id,
+      status: order.status,
+      submit_at: order.submit_at,
+      confirm_at: order.confirm_at,
+      due_date: order.due_date,
+      remark: order.remark,
+      username: order.user.username,
+      user_name: profileName || order.user.username,
+      items: order.order_items.map((line) => ({
+        item_id: line.item.id,
+        item_name: line.item.name,
+        borrow_qty: line.borrow_qty,
+        returned_qty: line.returned_qty,
+      })),
+    };
+  });
+
+  res.json({ code: 200, msg: 'success', data: { list, page, pageSize, total, scope, counts } });
+});
+
 // GET /api/borrows/:id
 router.get('/:id', async (req: Request, res: Response) => {
   const id = parseId(req.params.id);
