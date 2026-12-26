@@ -4,11 +4,16 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
+import { Prisma } from '@prisma/client';
 import apiRouter from './routes/index.js';
 import { prisma } from './db.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[unhandledRejection]', reason);
+});
 const webDist = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../web/dist',
@@ -16,6 +21,21 @@ const webDist = path.resolve(
 
 app.use(cors());
 app.use(express.json());
+
+function hasNulByte(value: unknown): boolean {
+  if (typeof value === 'string') return value.includes('\u0000');
+  if (Array.isArray(value)) return value.some(hasNulByte);
+  if (value && typeof value === 'object') return Object.values(value).some(hasNulByte);
+  return false;
+}
+
+app.use((req, res, next) => {
+  if (req.originalUrl.includes('%00') || hasNulByte(req.query) || hasNulByte(req.body)) {
+    res.status(400).json({ code: 400, msg: 'invalid_characters', data: null });
+    return;
+  }
+  next();
+});
 
 app.get('/api/health', async (_req, res) => {
   try {
@@ -51,14 +71,23 @@ app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
   res.sendFile(path.join(webDist, 'index.html'));
 });
 
-app.use((error: Error & { status?: number }, _req: Request, res: Response, next: NextFunction) => {
+app.use((error: Error & { status?: number; code?: string }, req: Request, res: Response, next: NextFunction) => {
   if (res.headersSent) {
     next(error);
     return;
   }
-  const status = error.status === 400 || error.status === 413 ? error.status : 500;
-  const msg = status === 400 ? 'invalid_json' : status === 413 ? 'payload_too_large' : 'internal_error';
-  res.status(status).json({ code: status, msg, data: null });
+  if (error.status === 400 || error.status === 413) {
+    const status = error.status;
+    res.status(status).json({ code: status, msg: status === 400 ? 'invalid_json' : 'payload_too_large', data: null });
+    return;
+  }
+  if (error instanceof Prisma.PrismaClientValidationError
+    || (error instanceof Prisma.PrismaClientKnownRequestError && ['P2000', 'P2020', 'P2201'].includes(error.code))) {
+    res.status(400).json({ code: 400, msg: 'invalid_request', data: null });
+    return;
+  }
+  console.error(`[error] ${req.method} ${req.originalUrl}`, error);
+  res.status(500).json({ code: 500, msg: 'internal_error', data: null });
 });
 
 app.listen(PORT, () => {

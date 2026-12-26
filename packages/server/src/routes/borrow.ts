@@ -62,7 +62,7 @@ function validateReturns(returns: unknown): returns is Array<{
 
 // GET /api/borrows?page=1&pageSize=20&status=1
 router.get('/', async (req: Request, res: Response) => {
-  const page = Math.max(Math.floor(Number(req.query.page)) || 1, 1);
+  const page = Math.min(Math.max(Math.floor(Number(req.query.page)) || 1, 1), 1_000_000);
   const pageSize = Math.min(Math.max(Math.floor(Number(req.query.pageSize)) || 20, 1), 100);
   const rawStatus = req.query.status;
   const status = rawStatus === undefined || rawStatus === '' ? null : Number(rawStatus);
@@ -153,7 +153,7 @@ const BORROW_SCOPE_STATUS: Record<string, number[] | null> = {
 };
 
 router.get('/orders', async (req: Request, res: Response) => {
-  const page = Math.max(Math.floor(Number(req.query.page)) || 1, 1);
+  const page = Math.min(Math.max(Math.floor(Number(req.query.page)) || 1, 1), 1_000_000);
   const pageSize = Math.min(Math.max(Math.floor(Number(req.query.pageSize)) || 10, 1), 50);
   const requestedScope = typeof req.query.scope === 'string' ? req.query.scope : '';
   if (requestedScope && !(requestedScope in BORROW_SCOPE_STATUS)) {
