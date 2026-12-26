@@ -19,6 +19,8 @@ const userSelect = {
   updated_at: true,
 } satisfies PrismaTypes.UserSelect;
 
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function isProfile(value: unknown): value is Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const profile = value as Record<string, unknown>;
@@ -46,6 +48,10 @@ export async function registerUser(req: Request, res: Response) {
   }
   if (!isProfile(profile)) {
     res.status(400).json({ code: 400, msg: 'profile_with_name_is_required', data: null });
+    return;
+  }
+  if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {
+    res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
     return;
   }
 
@@ -94,6 +100,10 @@ router.patch('/me', async (req: Request, res: Response) => {
     return;
   }
   if (email != null && (typeof email !== 'string' || email.length > 254)) {
+    res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
+    return;
+  }
+  if (typeof email === 'string' && email.trim() && !emailPattern.test(email.trim())) {
     res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
     return;
   }
@@ -197,6 +207,10 @@ router.patch('/:id/role', requireAdmin, async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: 'invalid_role', data: null });
     return;
   }
+  if (id === Number((req as AuthenticatedRequest).user.sub) && role !== 'admin') {
+    res.status(400).json({ code: 400, msg: 'cannot_demote_yourself', data: null });
+    return;
+  }
 
   const result = await prisma.user.updateMany({ where: { id }, data: { role } });
   if (result.count === 0) {
@@ -243,6 +257,10 @@ router.patch('/:id/profile', requireAdmin, async (req: Request, res: Response) =
     res.status(400).json({ code: 400, msg: 'profile_with_name_is_required', data: null });
     return;
   }
+  if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {
+    res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
+    return;
+  }
 
   const result = await prisma.user.updateMany({
     where: { id },
@@ -261,10 +279,15 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
   const pageSize = Math.min(Math.max(Number(req.query.pageSize) || 20, 1), 100);
 
   const role = typeof req.query.role === 'string' ? req.query.role.trim() : '';
-  const status = Number(req.query.status);
+  const rawStatus = req.query.status;
+  const status = rawStatus === undefined || rawStatus === '' ? undefined : Number(rawStatus);
+  if (status !== undefined && !Number.isInteger(status)) {
+    res.status(400).json({ code: 400, msg: 'invalid_status', data: null });
+    return;
+  }
   const where: PrismaTypes.UserWhereInput = {
     ...(role ? { role } : {}),
-    ...(Number.isInteger(status) ? { status } : {}),
+    ...(status !== undefined ? { status } : {}),
   };
 
   const [total, list] = await prisma.$transaction([

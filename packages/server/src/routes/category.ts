@@ -27,8 +27,8 @@ async function validateParent(parentId: number, categoryId?: number): Promise<bo
   while (currentId !== null) {
     if (currentId === categoryId || seen.has(currentId)) return false;
     seen.add(currentId);
-    const parent: { parent_id: number } | null = await prisma.itemCategory.findUnique({
-      where: { id: currentId },
+    const parent: { parent_id: number } | null = await prisma.itemCategory.findFirst({
+      where: { id: currentId, status: 1 },
       select: { parent_id: true },
     });
     if (!parent) return false;
