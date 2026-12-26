@@ -19,6 +19,8 @@ const userSelect = {
   updated_at: true,
 } satisfies PrismaTypes.UserSelect;
 
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function isProfile(value: unknown): value is Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const profile = value as Record<string, unknown>;
@@ -46,6 +48,10 @@ export async function registerUser(req: Request, res: Response) {
   }
   if (!isProfile(profile)) {
     res.status(400).json({ code: 400, msg: 'profile_with_name_is_required', data: null });
+    return;
+  }
+  if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {
+    res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
     return;
   }
 
@@ -94,6 +100,10 @@ router.patch('/me', async (req: Request, res: Response) => {
     return;
   }
   if (email != null && (typeof email !== 'string' || email.length > 254)) {
+    res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
+    return;
+  }
+  if (typeof email === 'string' && email.trim() && !emailPattern.test(email.trim())) {
     res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
     return;
   }
@@ -245,6 +255,10 @@ router.patch('/:id/profile', requireAdmin, async (req: Request, res: Response) =
   if (!isProfile(profile) || (profile.name ?? '').trim().length > 50
     || Object.values(profile).some((field) => field.length > 255)) {
     res.status(400).json({ code: 400, msg: 'profile_with_name_is_required', data: null });
+    return;
+  }
+  if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {
+    res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
     return;
   }
 
