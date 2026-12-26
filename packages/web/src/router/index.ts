@@ -73,7 +73,10 @@ router.beforeEach(async (to, from) => {
             throw error
         }
     }
-    if (to.meta.admin && user.role !== 'admin') return '/'
+    if (to.meta.admin && user.role !== 'admin') {
+        ElMessage.warning('该页面仅管理员可访问')
+        return '/'
+    }
     return true
 })
 
