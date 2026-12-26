@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { currentUser } from '../session'
 import {
   formatShort,
   isOrderOverdue,
@@ -15,6 +16,13 @@ const props = withDefaults(defineProps<{ order: OrderSummary; showUser?: boolean
 })
 
 const initial = computed(() => props.order.user_name.slice(0, 1).toUpperCase())
+const waitingText = computed(() => {
+  const me = currentUser.value
+  if (me?.role === 'admin' && props.order.status === 0 && props.order.user_id === me.id) {
+    return '等待其他管理员审批'
+  }
+  return '等待管理员审批'
+})
 </script>
 
 <template>
@@ -50,7 +58,7 @@ const initial = computed(() => props.order.user_name.slice(0, 1).toUpperCase())
     <footer class="order-foot">
       <div class="order-due">
         <template v-if="order.due_date"><span class="muted">应还</span> {{ formatShort(order.due_date) }}</template>
-        <template v-else><span class="muted">{{ order.status === 0 ? '等待管理员审批' : '未设置应还时间' }}</span></template>
+        <template v-else><span class="muted">{{ order.status === 0 ? waitingText : '未设置应还时间' }}</span></template>
       </div>
       <div class="order-actions">
         <slot name="actions" />
