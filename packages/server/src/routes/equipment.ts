@@ -38,10 +38,17 @@ router.get('/', async (req: Request, res: Response) => {
 
     const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
     const categoryId = Number(req.query.category_id);
+    const rawStatus = req.query.status;
+    const status = rawStatus === undefined || rawStatus === '' ? null : Number(rawStatus);
+    if (status !== null && status !== 0 && status !== 1) {
+        res.status(400).json({ code: 400, msg: 'invalid_equipment_status', data: null });
+        return;
+    }
 
     const where: Prisma.ItemWhereInput = {
         ...(name ? { name: { contains: escapeLike(name), mode: 'insensitive' } } : {}),
         ...(Number.isInteger(categoryId) && categoryId > 0 ? { category_id: categoryId } : {}),
+        ...(status !== null ? { status } : {}),
     };
 
     const [total, list] = await prisma.$transaction([
