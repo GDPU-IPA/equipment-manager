@@ -319,8 +319,14 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
     return;
   }
   const dueDate = new Date(dueDateValue);
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
   if (Number.isNaN(dueDate.getTime())) {
     res.status(400).json({ code: 400, msg: 'invalid_due_date', data: null });
+    return;
+  }
+  if (dueDate.getTime() < startOfToday.getTime()) {
+    res.status(400).json({ code: 400, msg: 'due_date_cannot_be_in_the_past', data: null });
     return;
   }
 
