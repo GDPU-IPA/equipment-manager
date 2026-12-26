@@ -106,7 +106,7 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
         return;
     }
 
-    const category = await prisma.itemCategory.findUnique({ where: { id: category_id }, select: { id: true } });
+    const category = await prisma.itemCategory.findFirst({ where: { id: category_id, status: 1 }, select: { id: true } });
     if (!category) {
         res.status(400).json({ code: 400, msg: 'category_not_found', data: null });
         return;
@@ -164,7 +164,7 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
             res.status(400).json({ code: 400, msg: 'invalid_category_id', data: null });
             return;
         }
-        const category = await prisma.itemCategory.findUnique({ where: { id: category_id }, select: { id: true } });
+        const category = await prisma.itemCategory.findFirst({ where: { id: category_id, status: 1 }, select: { id: true } });
         if (!category) {
             res.status(400).json({ code: 400, msg: 'category_not_found', data: null });
             return;
