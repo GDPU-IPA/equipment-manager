@@ -101,10 +101,10 @@ async function login() {
           <el-alert v-if="error" :title="error" type="error" show-icon class="login-error" />
           <el-form label-position="top" @submit.prevent="login">
             <el-form-item label="学号/工号">
-              <el-input v-model="username" :disabled="loading" autocomplete="username" placeholder="请输入用户名" />
+              <el-input v-model="username" :disabled="loading" autocomplete="username" maxlength="50" placeholder="请输入用户名" />
             </el-form-item>
             <el-form-item v-if="mode === 'register'" label="姓名">
-              <el-input v-model="name" :disabled="loading" autocomplete="name" placeholder="请输入姓名" />
+              <el-input v-model="name" :disabled="loading" autocomplete="name" maxlength="50" placeholder="请输入姓名" />
             </el-form-item>
             <el-form-item label="密码">
               <el-input v-model="password" type="password" :disabled="loading"

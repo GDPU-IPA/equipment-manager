@@ -7,10 +7,14 @@ import { requireAdmin } from '../auth/require-auth.js';
 
 const router: Router = Router();
 
+const INT4_MAX = 2147483647;
+
 const parseId = (raw: unknown): number | null => {
     const id = Number(raw);
-    return Number.isInteger(id) && id > 0 ? id : null;
+    return Number.isInteger(id) && id > 0 && id <= INT4_MAX ? id : null;
 };
+
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
 const itemBaseSelect = {
     id: true,
@@ -36,7 +40,7 @@ router.get('/', async (req: Request, res: Response) => {
     const categoryId = Number(req.query.category_id);
 
     const where: Prisma.ItemWhereInput = {
-        ...(name ? { name: { contains: name, mode: 'insensitive' } } : {}),
+        ...(name ? { name: { contains: escapeLike(name), mode: 'insensitive' } } : {}),
         ...(Number.isInteger(categoryId) && categoryId > 0 ? { category_id: categoryId } : {}),
     };
 
@@ -84,16 +88,16 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
         res.status(400).json({ code: 400, msg: 'name_is_required', data: null });
         return;
     }
-    if (!Number.isInteger(category_id) || category_id <= 0) {
+    if (!Number.isInteger(category_id) || category_id <= 0 || category_id > INT4_MAX) {
         res.status(400).json({ code: 400, msg: 'category_id_is_required', data: null });
         return;
     }
-    if (!Number.isInteger(total_stock) || total_stock < 0) {
+    if (!Number.isInteger(total_stock) || total_stock < 0 || total_stock > INT4_MAX) {
         res.status(400).json({ code: 400, msg: 'total_stock_must_be_non_negative', data: null });
         return;
     }
     if (available_stock !== undefined
-        && (!Number.isInteger(available_stock) || available_stock < 0 || available_stock > total_stock)) {
+        && (!Number.isInteger(available_stock) || available_stock < 0 || available_stock > total_stock || available_stock > INT4_MAX)) {
         res.status(400).json({ code: 400, msg: 'available_stock_must_be_between_zero_and_total_stock', data: null });
         return;
     }
@@ -160,7 +164,7 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
         data.description = description;
     }
     if (category_id !== undefined) {
-        if (!Number.isInteger(category_id) || category_id <= 0) {
+        if (!Number.isInteger(category_id) || category_id <= 0 || category_id > INT4_MAX) {
             res.status(400).json({ code: 400, msg: 'invalid_category_id', data: null });
             return;
         }
@@ -172,7 +176,7 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
         data.category = { connect: { id: category_id } };
     }
 
-    if (total_stock !== undefined && (!Number.isInteger(total_stock) || total_stock < 0)) {
+    if (total_stock !== undefined && (!Number.isInteger(total_stock) || total_stock < 0 || total_stock > INT4_MAX)) {
         res.status(400).json({ code: 400, msg: 'total_stock_must_be_non_negative', data: null });
         return;
     }

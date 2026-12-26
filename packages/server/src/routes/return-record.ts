@@ -7,9 +7,11 @@ import { BorrowOperationError, lineStatus, orderStatus } from './borrow-state.js
 
 const router: Router = Router();
 
+const INT4_MAX = 2147483647;
+
 const parseId = (raw: unknown): number | null => {
   const id = Number(raw);
-  return Number.isInteger(id) && id > 0 ? id : null;
+  return Number.isInteger(id) && id > 0 && id <= INT4_MAX ? id : null;
 };
 
 router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {

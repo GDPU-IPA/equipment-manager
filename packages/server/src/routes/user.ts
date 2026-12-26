@@ -9,6 +9,8 @@ import { hashPassword, isStrongPassword, passwordRule, verifyPassword } from '..
 
 const router: Router = Router();
 
+const INT4_MAX = 2147483647;
+
 const userSelect = {
   id: true,
   username: true,
@@ -31,7 +33,7 @@ function isProfile(value: unknown): value is Record<string, string> {
 
 function parseId(value: unknown): number | null {
   const id = Number(value);
-  return Number.isInteger(id) && id > 0 ? id : null;
+  return Number.isInteger(id) && id > 0 && id <= INT4_MAX ? id : null;
 }
 
 export async function registerUser(req: Request, res: Response) {
@@ -48,6 +50,12 @@ export async function registerUser(req: Request, res: Response) {
   }
   if (!isProfile(profile)) {
     res.status(400).json({ code: 400, msg: 'profile_with_name_is_required', data: null });
+    return;
+  }
+  const profileFields = profile as Record<string, string>;
+  if ((profileFields.name ?? '').trim().length > 50
+    || Object.values(profileFields).some((field) => field.length > 255)) {
+    res.status(400).json({ code: 400, msg: 'profile_field_too_long', data: null });
     return;
   }
   if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {

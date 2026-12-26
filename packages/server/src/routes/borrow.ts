@@ -8,9 +8,11 @@ import { BorrowOperationError, lineStatus, orderStatus } from './borrow-state.js
 
 const router: Router = express.Router();
 
+const INT4_MAX = 2147483647;
+
 const parseId = (raw: unknown): number | null => {
   const id = Number(raw);
-  return Number.isInteger(id) && id > 0 ? id : null;
+  return Number.isInteger(id) && id > 0 && id <= INT4_MAX ? id : null;
 };
 
 function currentUserId(req: Request): number {
@@ -31,8 +33,8 @@ function validateItemList(items: unknown): items is Array<{ item_id: number; bor
   if (!Array.isArray(items) || items.length === 0) return false;
   const seen = new Set<number>();
   for (const item of items) {
-    if (!item || !Number.isInteger(item.item_id) || item.item_id <= 0
-      || !Number.isInteger(item.borrow_qty) || item.borrow_qty <= 0
+    if (!item || !Number.isInteger(item.item_id) || item.item_id <= 0 || item.item_id > INT4_MAX
+      || !Number.isInteger(item.borrow_qty) || item.borrow_qty <= 0 || item.borrow_qty > INT4_MAX
       || seen.has(item.item_id)) return false;
     seen.add(item.item_id);
   }
@@ -48,8 +50,8 @@ function validateReturns(returns: unknown): returns is Array<{
   if (!Array.isArray(returns) || returns.length === 0) return false;
   const seen = new Set<number>();
   for (const item of returns) {
-    if (!item || !Number.isInteger(item.item_id) || item.item_id <= 0
-      || !Number.isInteger(item.return_qty) || item.return_qty <= 0
+    if (!item || !Number.isInteger(item.item_id) || item.item_id <= 0 || item.item_id > INT4_MAX
+      || !Number.isInteger(item.return_qty) || item.return_qty <= 0 || item.return_qty > INT4_MAX
       || ![1, 2, 3].includes(item.item_condition)
       || (item.remark !== undefined && typeof item.remark !== 'string')
       || seen.has(item.item_id)) return false;
