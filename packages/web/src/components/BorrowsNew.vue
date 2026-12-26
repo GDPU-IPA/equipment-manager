@@ -90,6 +90,28 @@ function syncCartAvailability(list: Equipment[]) {
   }
 }
 
+async function refreshCartAvailability() {
+  if (!cart.value.length) return
+  const results = await Promise.all(cart.value.map(async line => {
+    try {
+      const { data } = await api.get<ApiResponse<Equipment>>(`/equipments/${line.item_id}`)
+      return { itemId: line.item_id, item: data.data }
+    } catch {
+      return { itemId: line.item_id, item: null }
+    }
+  }))
+  for (const { itemId, item } of results) {
+    const line = cart.value.find(entry => entry.item_id === itemId)
+    if (!line) continue
+    if (!item || item.status !== 1 || item.available_stock <= 0) {
+      cart.value = cart.value.filter(entry => entry.item_id !== itemId)
+      continue
+    }
+    line.available_stock = item.available_stock
+    if (line.borrow_qty > item.available_stock) line.borrow_qty = item.available_stock
+  }
+}
+
 async function loadItems(silent = false) {
   const req = ++itemsReq
   if (!silent) loading.value = true
@@ -205,7 +227,7 @@ async function submitBorrow() {
     ElMessage.success(`借用申请已提交（共 ${count} 件），等待管理员审批`)
   } catch (reason) {
     submitError.value = errorMessage(reason)
-    await loadItems(true)
+    await Promise.all([refreshCartAvailability(), loadItems(true)])
   } finally {
     submitting.value = false
   }
