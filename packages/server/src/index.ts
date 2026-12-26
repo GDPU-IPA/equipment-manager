@@ -2,6 +2,7 @@ import 'dotenv/config';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import apiRouter from './routes/index.js';
 import { prisma } from './db.js';
@@ -26,6 +27,9 @@ app.get('/api/health', async (_req, res) => {
 });
 
 app.use('/api', apiRouter);
+app.use('/api', (_req, res) => {
+  res.status(404).json({ code: 404, msg: 'not_found', data: null });
+});
 
 app.use(
   express.static(webDist, {
@@ -41,6 +45,16 @@ app.use(
 app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(webDist, 'index.html'));
+});
+
+app.use((error: Error & { status?: number }, _req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
+  const status = error.status === 400 || error.status === 413 ? error.status : 500;
+  const msg = status === 400 ? 'invalid_json' : status === 413 ? 'payload_too_large' : 'internal_error';
+  res.status(status).json({ code: status, msg, data: null });
 });
 
 app.listen(PORT, () => {
