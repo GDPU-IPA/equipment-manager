@@ -11,7 +11,34 @@ const router = createRouter({
     routes,
 })
 
+type RouteLoader = () => Promise<unknown>
+
+export function prefetchRoute(path: string) {
+    for (const record of router.resolve(path).matched) {
+        for (const component of Object.values(record.components ?? {})) {
+            if (typeof component === 'function') void (component as RouteLoader)()
+        }
+    }
+}
+
+let prefetched = false
+
+router.afterEach(to => {
+    if (prefetched || to.meta.layout === 'auth') return
+    prefetched = true
+    const paths = currentUser.value?.role === 'admin'
+        ? ['/borrows', '/borrows/new', '/item', '/categories', '/users', '/account']
+        : ['/borrows', '/borrows/new', '/account']
+    const preload = () => paths.forEach(prefetchRoute)
+    if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(preload, { timeout: 3000 })
+    } else {
+        window.setTimeout(preload, 1500)
+    }
+})
+
 router.beforeEach(async to => {
+    prefetchRoute(to.fullPath)
     if (to.meta.layout === 'auth') return true
     if (!localStorage.getItem('token')) return '/login'
     let user = currentUser.value
