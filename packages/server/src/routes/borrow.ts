@@ -343,6 +343,18 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
       }
       if (order.status !== 0) throw new BorrowOperationError(409, 409, 'borrow_is_not_pending');
 
+      const itemIds = order.order_items.map((line) => line.item_id);
+      const items = await tx.item.findMany({
+        where: { id: { in: itemIds } },
+        select: { id: true, status: true },
+      });
+      const itemsById = new Map(items.map((item) => [item.id, item]));
+      for (const line of order.order_items) {
+        if (itemsById.get(line.item_id)?.status !== 1) {
+          throw new BorrowOperationError(409, 409, 'equipment_not_available');
+        }
+      }
+
       for (const line of order.order_items) {
         const stock = await tx.item.updateMany({
           where: { id: line.item_id, status: 1, available_stock: { gte: line.borrow_qty } },
