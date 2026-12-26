@@ -53,9 +53,10 @@ onMounted(loadSummary)
     </el-row>
     <el-card shadow="never"><template #header><strong>快捷入口</strong></template>
       <el-space wrap>
-        <el-button @click="$router.push('/item')" v-if="currentUser?.role === 'admin'">查看器材</el-button>
+        <el-button type="primary" @click="$router.push('/borrows/new')">借用器材</el-button>
         <el-button @click="$router.push('/borrows')">借用记录</el-button>
-        <el-button @click="$router.push('/categories')">查看分类</el-button>
+        <el-button v-if="currentUser?.role === 'admin'" @click="$router.push('/item')">查看器材</el-button>
+        <el-button v-if="currentUser?.role === 'admin'" @click="$router.push('/categories')">查看分类</el-button>
         <el-button @click="$router.push('/account')">账号信息</el-button>
       </el-space>
     </el-card>
