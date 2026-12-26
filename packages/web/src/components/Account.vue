@@ -67,66 +67,100 @@ async function save() {
   finally { saving.value = false }
 }
 </script>
+
 <template>
-  <el-card shadow="never">
+  <div class="page">
+    <div class="page-head">
+      <div>
+        <h1>账号信息</h1>
+        <p>维护个人资料和登录密码</p>
+      </div>
+    </div>
 
-    <template #header><strong>账号信息</strong></template>
-    <el-descriptions v-if="currentUser" :column="1" border>
-      <el-descriptions-item label="学号/工号">{{ currentUser.username }}</el-descriptions-item>
-      <el-descriptions-item label="角色">{{ currentUser.role === 'admin' ? '管理员' : '普通用户' }}</el-descriptions-item>
-      <el-descriptions-item label="注册时间">{{ new Date(currentUser.created_at).toLocaleString('zh-CN')
-        }}</el-descriptions-item>
-    </el-descriptions>
+    <div class="account-grid">
+      <el-card shadow="never">
+        <template #header><strong>基本资料</strong></template>
+        <el-alert v-if="profileError" :title="profileError" type="error" show-icon class="message" />
+        <el-alert v-if="profileSuccess" :title="profileSuccess" type="success" show-icon class="message" />
+        <el-form label-position="top" :disabled="profileSaving" @submit.prevent="saveAccount">
+          <div class="form-row">
+            <el-form-item label="学号/工号" required>
+              <el-input v-model="account.username" maxlength="50" autocomplete="username" placeholder="学号或工号" />
+            </el-form-item>
+            <el-form-item label="姓名" required>
+              <el-input v-model="account.name" maxlength="50" autocomplete="name" placeholder="真实姓名" />
+            </el-form-item>
+          </div>
+          <div class="form-row">
+            <el-form-item label="邮箱">
+              <el-input v-model="account.email" maxlength="254" autocomplete="email" placeholder="选填" />
+            </el-form-item>
+            <el-form-item label="联系电话">
+              <el-input v-model="account.phone" maxlength="30" autocomplete="tel" placeholder="选填" />
+            </el-form-item>
+          </div>
+          <el-button type="primary" native-type="submit" :loading="profileSaving">保存账号信息</el-button>
+        </el-form>
+      </el-card>
 
-
-    <h3>编辑账号信息</h3>
-    <el-alert v-if="profileError" :title="profileError" type="error" show-icon class="message" />
-    <el-alert v-if="profileSuccess" :title="profileSuccess" type="success" show-icon class="message" />
-    <el-form class="password-form" label-position="top" :disabled="profileSaving" @submit.prevent="saveAccount">
-      <el-form-item label="学号/工号" required><el-input v-model="account.username" maxlength="50"
-          autocomplete="username" /></el-form-item>
-      <el-form-item label="姓名" required><el-input v-model="account.name" maxlength="50" autocomplete="name" /></el-form-item>
-      <el-form-item label="邮箱"><el-input v-model="account.email" maxlength="254" autocomplete="email" /></el-form-item>
-      <el-form-item label="联系电话"><el-input v-model="account.phone" maxlength="30" autocomplete="tel" /></el-form-item>
-      <el-button type="primary" native-type="submit" :loading="profileSaving">保存账号信息</el-button>
-    </el-form>
-
-
-    <h3>修改密码</h3>
-    <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
-    <el-alert v-if="success" :title="success" type="success" show-icon class="message" />
-    <el-form class="password-form" label-position="top" :disabled="saving" @submit.prevent="save">
-      <el-form-item label="旧密码"><el-input v-model="oldPassword" type="password" show-password
-          autocomplete="current-password" /></el-form-item>
-      <el-form-item label="新密码"><el-input v-model="newPassword" type="password" show-password
-          autocomplete="new-password" placeholder="请输入8-16位强密码" />
-        <div class="field-hint">{{ passwordRule }}</div>
-      </el-form-item>
-      <el-form-item label="确认新密码"><el-input v-model="confirmation" type="password" show-password
-          autocomplete="new-password" /></el-form-item>
-      <el-button type="primary" native-type="submit" :loading="saving">保存密码</el-button>
-    </el-form>
-
-
-  </el-card>
+      <el-card shadow="never">
+        <template #header><strong>修改密码</strong></template>
+        <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
+        <el-alert v-if="success" :title="success" type="success" show-icon class="message" />
+        <el-form label-position="top" :disabled="saving" @submit.prevent="save">
+          <el-form-item label="旧密码" required>
+            <el-input v-model="oldPassword" type="password" show-password autocomplete="current-password" placeholder="请输入当前密码" />
+          </el-form-item>
+          <el-form-item label="新密码" required>
+            <el-input v-model="newPassword" type="password" show-password autocomplete="new-password" placeholder="请输入 8-16 位强密码" />
+            <p class="field-hint">{{ passwordRule }}</p>
+          </el-form-item>
+          <el-form-item label="确认新密码" required>
+            <el-input v-model="confirmation" type="password" show-password autocomplete="new-password" placeholder="请再次输入新密码" />
+          </el-form-item>
+          <el-button type="primary" native-type="submit" :loading="saving">保存密码</el-button>
+        </el-form>
+      </el-card>
+    </div>
+  </div>
 </template>
 
-
 <style scoped>
-.password-form {
-  max-width: 420px;
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.form-row {
+  display: flex;
+  gap: 14px;
+}
+
+.form-row .el-form-item {
+  flex: 1;
+  min-width: 0;
 }
 
 .field-hint {
   width: 100%;
-  margin-top: 4px;
-  color: var(--el-text-color-secondary);
+  margin: 4px 0 0;
+  color: var(--app-muted);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
-.el-button{
-  background-color: #142B5D;
-  border-color: #142B5D;
+@media (max-width: 900px) {
+  .account-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .form-row {
+    flex-direction: column;
+    gap: 0;
+  }
 }
 </style>
