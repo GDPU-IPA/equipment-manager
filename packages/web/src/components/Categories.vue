@@ -79,6 +79,7 @@ const ERROR_TEXT: Record<string, string> = {
   category_name_already_exists_under_parent: '同一父分类下名称已存在',
   invalid_parent_category: '父分类不合法或会形成循环',
   category_has_active_items_or_children: '该分类下仍有启用器材或子分类，请先停用它们',
+  parent_category_not_found: '父分类不存在或已停用',
 }
 
 const categories = ref<Category[]>([])
