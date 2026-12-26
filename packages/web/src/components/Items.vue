@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // import {ref} from 'vue'
 import { computed, onMounted, ref } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { currentUser } from '../session'
 
@@ -121,6 +122,17 @@ async function save() {
 }
 
 async function toggleStatus(item: Item) {
+  if (item.status === 1) {
+    try {
+      await ElMessageBox.confirm(`确定停用器材「${item.name}」吗？停用后用户将无法借用。`, '停用器材', {
+        confirmButtonText: '停用',
+        cancelButtonText: '取消',
+        type: 'warning',
+      })
+    } catch {
+      return
+    }
+  }
   try {
     await api.patch(`/equipments/${item.id}/status`, { status: item.status === 1 ? 0 : 1 })
     await loadItems()

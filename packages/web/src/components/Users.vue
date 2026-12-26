@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { isStrongPassword, passwordRule } from '../password'
 import { currentUser } from '../session'
@@ -103,6 +104,17 @@ async function resetPassword() {
 
 async function toggleStatus(user: UserRecord) {
   if (statusSaving.value) return
+  if (user.status === 1) {
+    try {
+      await ElMessageBox.confirm(`确定停用用户「${user.username}」吗？停用后该用户将无法登录。`, '停用用户', {
+        confirmButtonText: '停用',
+        cancelButtonText: '取消',
+        type: 'warning',
+      })
+    } catch {
+      return
+    }
+  }
   statusSaving.value = true
   error.value = ''
   try {
