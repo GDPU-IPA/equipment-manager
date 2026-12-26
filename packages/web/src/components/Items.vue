@@ -4,7 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowRight, Box, Plus, Search } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 
-interface Category { id: number; name: string }
+interface Category { id: number; name: string; status: number }
 interface Item { id: number; name: string; category_id: number; description: string | null; total_stock: number; available_stock: number; status: number; category?: Category }
 interface ItemForm { name: string; category_id?: number; description: string; total_stock: number }
 interface EquipSummary { total: number; available: number; out: number; disabled: number }
@@ -33,24 +33,31 @@ const nameInputRef = ref<{ focus: () => void }>()
 
 const hasFilter = computed(() => Boolean(keyword.value.trim() || categoryId.value !== undefined || state.value))
 const previewAvailable = computed(() => Math.max((form.value.total_stock || 0) - borrowedStock.value, 0))
+const activeCategories = computed(() => categories.value.filter(category => category.status !== 0))
+const formCategories = computed(() => categories.value.filter(category =>
+  category.status !== 0 || category.id === form.value.category_id))
 
 async function loadCategories() {
   try {
-    const { data } = await api.get<ApiResponse<Category[]>>('/categories')
+    const { data } = await api.get<ApiResponse<Category[]>>('/categories', { params: { all: 1 } })
     categories.value = data.data
   } catch (reason) { error.value = errorMessage(reason) }
 }
 
+let summaryReq = 0
 async function loadSummary() {
+  const req = ++summaryReq
   try {
     const { data } = await api.get<ApiResponse<EquipSummary>>('/equipments/summary', {
       params: { name: keyword.value.trim() || undefined, category_id: categoryId.value },
     })
-    summary.value = data.data
+    if (req === summaryReq) summary.value = data.data
   } catch { /* 统计失败不影响列表 */ }
 }
 
+let itemsReq = 0
 async function loadItems(silent = false) {
+  const req = ++itemsReq
   if (!silent) loading.value = true
   if (!silent) error.value = ''
   try {
@@ -63,16 +70,18 @@ async function loadItems(silent = false) {
         state: state.value || undefined,
       },
     })
+    if (req !== itemsReq) return
     items.value = data.data.list
     total.value = data.data.total
   } catch (reason) {
+    if (req !== itemsReq) return
     if (!silent) {
       error.value = errorMessage(reason)
       items.value = []
       total.value = 0
     }
   } finally {
-    if (!silent) loading.value = false
+    if (req === itemsReq && !silent) loading.value = false
   }
 }
 
@@ -131,6 +140,7 @@ async function adjustStock(row: Item, delta: number) {
     row.total_stock = prevTotal
     row.available_stock = prevAvailable
     ElMessage.error(errorMessage(reason))
+    await reloadSilently()
   } finally {
     delete rowBusy.value[row.id]
   }
@@ -250,7 +260,7 @@ onMounted(() => {
         </el-input>
         <div class="chips" role="group" aria-label="分类筛选">
           <button type="button" class="chip" :class="{ active: categoryId === undefined }" @click="selectCategory(undefined)">全部分类</button>
-          <button v-for="category in categories" :key="category.id" type="button" class="chip"
+          <button v-for="category in activeCategories" :key="category.id" type="button" class="chip"
             :class="{ active: categoryId === category.id }" @click="selectCategory(category.id)">{{ category.name }}</button>
         </div>
         <span class="chips-divider"></span>
@@ -282,13 +292,13 @@ onMounted(() => {
             <template #default="{ row }">
               <div class="stock-editor" @click.stop>
                 <button type="button" class="step-btn" :disabled="!!rowBusy[row.id] || row.available_stock === 0"
-                  aria-label="减少总库存" @click="adjustStock(row, -1)">−</button>
+                  title="总库存减 1，可借数量同步减少" aria-label="减少总库存" @click="adjustStock(row, -1)">−</button>
                 <div class="stock-numbers">
                   <strong :class="{ zero: row.available_stock === 0 }">{{ row.available_stock }}</strong>
                   <span>/ {{ row.total_stock }}</span>
                 </div>
                 <button type="button" class="step-btn" :disabled="!!rowBusy[row.id]"
-                  aria-label="增加总库存" @click="adjustStock(row, 1)">+</button>
+                  title="总库存加 1，可借数量同步增加" aria-label="增加总库存" @click="adjustStock(row, 1)">+</button>
               </div>
             </template>
           </el-table-column>
@@ -331,14 +341,14 @@ onMounted(() => {
               <span class="category-text">{{ item.category?.name || '未分类' }}</span>
               <div class="stock-editor" @click.stop>
                 <button type="button" class="step-btn" :disabled="!!rowBusy[item.id] || item.available_stock === 0"
-                  aria-label="减少总库存" @click="adjustStock(item, -1)">−</button>
+                  title="总库存减 1" aria-label="减少总库存" @click="adjustStock(item, -1)">−</button>
                 <div class="stock-numbers">
                   <span class="stock-label">可借</span>
                   <strong :class="{ zero: item.available_stock === 0 }">{{ item.available_stock }}</strong>
                   <span>/ {{ item.total_stock }}</span>
                 </div>
                 <button type="button" class="step-btn" :disabled="!!rowBusy[item.id]"
-                  aria-label="增加总库存" @click="adjustStock(item, 1)">+</button>
+                  title="总库存加 1" aria-label="增加总库存" @click="adjustStock(item, 1)">+</button>
               </div>
             </div>
           </div>
@@ -368,7 +378,8 @@ onMounted(() => {
         <div class="form-row">
           <el-form-item label="分类" required>
             <el-select v-model="form.category_id" placeholder="请选择分类" style="width: 100%">
-              <el-option v-for="category in categories" :key="category.id" :label="category.name" :value="category.id" />
+              <el-option v-for="category in formCategories" :key="category.id"
+                :label="category.status === 0 ? `${category.name}（已停用）` : category.name" :value="category.id" />
             </el-select>
           </el-form-item>
           <el-form-item label="总库存" required>
