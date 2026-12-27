@@ -32,16 +32,61 @@ function validateItemList(items: unknown): items is Array<{ item_id: number; bor
   return true;
 }
 
+const DUE_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+function daysInMonth(year: number, month: number): number {
+  if (month === 2) {
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    return leap ? 29 : 28;
+  }
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
+function parseStrictDueDate(value: string): Date | null {
+  const match = DUE_DATE_PATTERN.exec(value.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hasTime = match[4] !== undefined;
+  const hour = hasTime ? Number(match[4]) : 0;
+  const minute = hasTime ? Number(match[5]) : 0;
+  const second = match[6] === undefined ? 0 : Number(match[6]);
+  const millisecond = match[7] === undefined ? 0 : Number(match[7].slice(0, 3).padEnd(3, '0'));
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)
+    || hour > 23 || minute > 59 || second > 59) return null;
+
+  const zone = match[8];
+  if (!zone) {
+    const local = new Date(0);
+    local.setFullYear(year, month - 1, day);
+    local.setHours(hour, minute, second, millisecond);
+    if (local.getFullYear() !== year || local.getMonth() !== month - 1 || local.getDate() !== day
+      || local.getHours() !== hour || local.getMinutes() !== minute || local.getSeconds() !== second) {
+      return null;
+    }
+    return local;
+  }
+
+  const utc = new Date(0);
+  utc.setUTCFullYear(year, month - 1, day);
+  utc.setUTCHours(hour, minute, second, millisecond);
+  if (zone === 'Z') return utc;
+  const zoneHour = Number(zone.slice(1, 3));
+  const zoneMinute = Number(zone.slice(-2));
+  if (zoneHour > 14 || zoneMinute > 59) return null;
+  const offset = (zone[0] === '-' ? -1 : 1) * (zoneHour * 60 + zoneMinute) * 60 * 1000;
+  return new Date(utc.getTime() - offset);
+}
+
 function parseDueDate(value: unknown): { ok: true; dueDate: Date | null } | { ok: false; msg: string } {
   if (value === undefined || value === null || value === '') return { ok: true, dueDate: null };
-  if (typeof value !== 'string' || !value.trim()) return { ok: false, msg: 'invalid_due_date' };
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return { ok: false, msg: 'invalid_due_date' };
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
+  if (typeof value !== 'string') return { ok: false, msg: 'invalid_due_date' };
+  const parsed = parseStrictDueDate(value);
+  if (!parsed) return { ok: false, msg: 'invalid_due_date' };
   const maxDueDate = new Date();
   maxDueDate.setFullYear(maxDueDate.getFullYear() + 10);
-  if (parsed.getTime() < startOfToday.getTime()) return { ok: false, msg: 'due_date_cannot_be_in_the_past' };
+  if (parsed.getTime() < Date.now()) return { ok: false, msg: 'due_date_cannot_be_in_the_past' };
   if (parsed.getTime() > maxDueDate.getTime()) return { ok: false, msg: 'due_date_out_of_range' };
   return { ok: true, dueDate: parsed };
 }

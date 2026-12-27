@@ -65,6 +65,7 @@ export function useDuePicker() {
     if (!value.value) return { ok: false, message: '请选择应还时间或设为未指定' }
     const due = new Date(value.value.replace(' ', 'T'))
     if (Number.isNaN(due.getTime())) return { ok: false, message: '请选择有效的应还时间' }
+    if (due.getTime() < Date.now()) return { ok: false, message: '应还时间不能早于当前时间' }
     return { ok: true, dueDate: due.toISOString() }
   }
 
