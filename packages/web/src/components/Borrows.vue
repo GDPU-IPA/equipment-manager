@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Refresh, Tickets } from '@element-plus/icons-vue'
@@ -57,6 +57,23 @@ function pickUnsetDue() {
   quickDueDays.value = 'unset'
   approveDue.value = ''
 }
+
+watch(approveDue, (value) => {
+  if (quickDueDays.value === 'unset') {
+    if (value) quickDueDays.value = null
+    return
+  }
+  if (!value) {
+    quickDueDays.value = null
+    return
+  }
+  if (typeof quickDueDays.value === 'number') {
+    const days = quickDueDays.value
+    const expected = new Date(dueAfterDays(days).replace(' ', 'T')).getTime()
+    const actual = new Date(value.replace(' ', 'T')).getTime()
+    if (Math.abs(expected - actual) > 1500) quickDueDays.value = null
+  }
+})
 
 function stockHint(line: OrderSummary['items'][number]) {
   if (line.item_status !== 1) return `已停用（可借 ${line.available_stock}/${line.total_stock}）`
@@ -202,8 +219,7 @@ onMounted(() => loadOrders())
               </div>
               <div class="approve-row">
                 <el-date-picker v-model="approveDue" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
-                  :disabled-date="disableInvalidDueDate" placeholder="选择应还时间" size="small" style="width: 210px"
-                  @change="quickDueDays = null" />
+                  :disabled-date="disableInvalidDueDate" placeholder="选择应还时间" size="small" style="width: 210px" />
                 <span class="approve-hint">通过后立即扣减库存</span>
                 <div class="approve-buttons">
                   <el-button size="small" :disabled="approving" @click="closeApprove">取消</el-button>
