@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { api, errorMessage, type ApiResponse } from '../api'
 import { applyCurrentUser, currentUser, updateSessionToken, type CurrentUser } from '../session'
+import { profileField } from '../profile'
 import { isStrongPassword, passwordRule } from '../password'
 const account = ref({ username: '', name: '', email: '', phone: '' })
 const profileSaving = ref(false)
@@ -9,9 +10,12 @@ const profileError = ref('')
 const profileSuccess = ref('')
 watch(currentUser, user => {
   if (!user) return
-  const profile = user.profile && typeof user.profile === 'object' ? user.profile as Record<string, unknown> : {}
-  const field = (key: string) => typeof profile[key] === 'string' ? profile[key] as string : ''
-  account.value = { username: user.username, name: field('name'), email: field('email'), phone: field('phone') }
+  account.value = {
+    username: user.username,
+    name: profileField(user.profile, 'name'),
+    email: profileField(user.profile, 'email'),
+    phone: profileField(user.profile, 'phone'),
+  }
 }, { immediate: true })
 async function saveAccount() {
   if (profileSaving.value) return

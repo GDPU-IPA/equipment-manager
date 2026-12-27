@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, errorMessage } from './api'
 import { clearSession, currentUser } from './session'
+import { displayNameOf, initialOf } from './profile'
 import { prefetchRoute } from './router'
 import axios from 'axios'
 import {
@@ -22,15 +23,8 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 
 const drawerVisible = ref(false)
 
-const displayName = computed(() => {
-  const profile = currentUser.value?.profile
-  if (profile && typeof profile === 'object' && 'name' in profile &&
-    typeof profile.name === 'string' && profile.name.trim()) {
-    return profile.name.trim()
-  }
-  return currentUser.value?.username || '用户'
-})
-const avatarText = computed(() => displayName.value.slice(0, 1).toUpperCase())
+const displayName = computed(() => displayNameOf(currentUser.value))
+const avatarText = computed(() => initialOf(currentUser.value))
 const roleText = computed(() => currentUser.value?.role === 'admin' ? '管理员' : '普通用户')
 
 const menuGroups = computed(() => {

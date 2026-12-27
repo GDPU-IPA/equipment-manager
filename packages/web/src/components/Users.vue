@@ -5,6 +5,7 @@ import { User as UserIcon } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { isStrongPassword, passwordRule } from '../password'
 import { applyCurrentUser, currentUser, updateSessionToken } from '../session'
+import { displayNameOf, initialOf, profileField, profileRecord } from '../profile'
 
 interface UserRecord {
   id: number
@@ -53,27 +54,15 @@ const confirmation = ref('')
 
 const isSelf = computed(() => managing.value?.id === currentUser.value?.id)
 
-function profileOf(user: UserRecord): Record<string, unknown> {
-  const profile = user.profile
-  return profile && typeof profile === 'object' && !Array.isArray(profile)
-    ? profile as Record<string, unknown>
-    : {}
-}
-
-function displayName(user: UserRecord) {
-  const name = profileOf(user).name
-  return typeof name === 'string' && name.trim() ? name.trim() : user.username
-}
-
-function initial(user: UserRecord) {
-  return displayName(user).slice(0, 1).toUpperCase()
-}
+const displayName = displayNameOf
+const initial = initialOf
 
 function contactLine(user: UserRecord) {
-  const profile = profileOf(user)
   const parts: string[] = []
-  if (typeof profile.email === 'string' && profile.email.trim()) parts.push(profile.email.trim())
-  if (typeof profile.phone === 'string' && profile.phone.trim()) parts.push(profile.phone.trim())
+  const email = profileField(user.profile, 'email').trim()
+  const phone = profileField(user.profile, 'phone').trim()
+  if (email) parts.push(email)
+  if (phone) parts.push(phone)
   return parts.join(' · ') || '未填写联系方式'
 }
 
@@ -168,9 +157,12 @@ function openManage(user: UserRecord) {
   managementTab.value = 'profile'
   formError.value = ''
   saving.value = false
-  const profile = profileOf(user)
-  const read = (key: string) => typeof profile[key] === 'string' ? (profile[key] as string) : ''
-  profileForm.value = { name: read('name'), email: read('email'), phone: read('phone') }
+  const profile = profileRecord(user.profile)
+  profileForm.value = {
+    name: profileField(user.profile, 'name'),
+    email: profileField(user.profile, 'email'),
+    phone: profileField(user.profile, 'phone'),
+  }
   extraProfile.value = Object.fromEntries(
     Object.entries(profile).filter(([key, value]) => typeof value === 'string' && !['name', 'email', 'phone'].includes(key)),
   ) as Record<string, string>
