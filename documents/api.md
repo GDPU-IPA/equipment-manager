@@ -152,8 +152,10 @@
 | 获取借用明细 | GET | `/api/borrows` | 旧版按订单明细返回（用户查自己的，管理员查所有，支持状态筛选）|
 | 借用详情 | GET | `/api/borrows/{id}` | 查看订单详情、**各器材的归还进度明细**及归还流水 |
 | 审批借用 | PATCH | `/api/borrows/{id}/approve`| **管理员**审批通过，触发库存扣减与状态变更 |
+| 修改应还时间 | PATCH | `/api/borrows/{id}/due-date` | **管理员**修改借用中/部分归还订单的应还时间（支持设为未指定） |
 | 取消/驳回借用 | PATCH | `/api/borrows/{id}/cancel` | 用户撤回自己的待审批订单，或管理员取消待审批订单 |
 | 登记归还 | POST | `/api/borrows/{id}/return` | **管理员**登记归还（核心：支持部分归还） |
+| 归还流水查询 | GET | `/api/return-records` | **管理员**按归还时间分页查询归还流水（批量导出用） |
 | 作废归还记录 | POST | `/api/return-records/{id}/void`| **管理员**作废错误的归还流水（触发冲正机制） |
 
 ### 0. 订单队列 (`GET /api/borrows/orders`)
@@ -164,8 +166,9 @@
 | page / pageSize | int | 否 | 分页，`pageSize` 上限 50 |
 | scope | string | 否 | `all` / `pending`(待审批) / `borrowed`(借出中，含部分归还) / `overdue`(已逾期：借用中且应还时间早于当前时间，按应还时间升序) / `returned`(已结清) / `cancelled`(已取消)，非法值返回 400 `invalid_borrow_scope` |
 | mine | string | 否 | `1` 表示只看自己的订单；非管理员始终只看自己的 |
+| start / end | string | 否 | 按订单**提交时间**筛选的起止日期（`YYYY-MM-DD`，含当天早晚边界）；格式错误或 `start > end` 返回 400 `invalid_date_range` |
 
-响应 `data`：`{ list, page, pageSize, total, scope, counts }`。不传 `scope` 时 `scope` 自动选择：有待审批取 `pending`，否则有借出中取 `borrowed`，否则 `all`；`counts` 为 `{ all, pending, borrowed, returned, cancelled, overdue }`，按当前用户可见范围统计（未设置应还时间的订单不计入 `overdue`）。`list` 中每笔订单的 `items` 包含器材明细及当前库存：`item_id`、`item_name`、`borrow_qty`、`returned_qty`、`available_stock`、`total_stock`、`item_status`（器材状态：1-启用，0-停用）。
+响应 `data`：`{ list, page, pageSize, total, scope, counts }`。不传 `scope` 时 `scope` 自动选择：有待审批取 `pending`，否则有借出中取 `borrowed`，否则 `all`；`counts` 为 `{ all, pending, borrowed, returned, cancelled, overdue }`，按当前用户可见范围与 `start/end` 时间范围统计（未设置应还时间的订单不计入 `overdue`）。`list` 中每笔订单的 `items` 包含器材明细及当前库存：`item_id`、`item_name`、`borrow_qty`、`returned_qty`、`available_stock`、`total_stock`、`item_status`（器材状态：1-启用，0-停用）。
 
 ### 1. 申请借用 (`POST /api/borrows`)
 | 字段 | 类型 | 必填 | 说明 | 示例 |
@@ -190,6 +193,14 @@
 * 管理员可以审批任意待审批订单（包括本人提交的申请）。
 * 订单内任一器材已停用/不存在时返回 409 `equipment_not_available`；库存不足返回 409 `insufficient_available_stock`；整个审批在事务内完成，失败不扣库存。
 * 应还时间早于服务器当天返回 400 `due_date_cannot_be_in_the_past`；未指定应还时间的订单不会计入逾期。
+
+### 2.1 修改应还时间 (`PATCH /api/borrows/{id}/due-date`)
+| 字段 | 类型 | 必填 | 说明 | 示例 |
+| :--- | :--- | :--- | :--- | :--- |
+| due_date | string \| null | 否 | 新的应还时间；规则同审批（不早于今天、不超过 10 年后）；不传、传 `null` 或空字符串表示未指定 | "2026-10-05T10:00:00.000Z" |
+
+* 仅管理员可调用，仅借用中（1）或部分归还（2）的订单可以修改，否则返回 409 `borrow_cannot_edit_due_date`。
+* 修改后逾期筛选与逾期计数即时按新时间重算；设为未指定后不再计入逾期。
 
 ### 3. 借用详情 (`GET /api/borrows/{id}`)
 #### 响应字段 (data)
@@ -238,6 +249,16 @@
   }
 ]
 ```
+
+### 4.1 归还流水查询 (`GET /api/return-records`)
+> 管理员按归还时间分页查询全部订单的归还流水，供批量导出使用。
+
+| 查询参数 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- |
+| page / pageSize | int | 否 | 分页，`pageSize` 默认 50、上限 100 |
+| start / end | string | 否 | 按**归还时间**（`return_at`）筛选的起止日期（`YYYY-MM-DD`）；格式错误或 `start > end` 返回 400 `invalid_date_range` |
+
+响应 `data`：`{ list, page, pageSize, total }`，按归还时间倒序。`list` 元素包含：`id`、`order_id`、`item_id`、`item_name`、`return_qty`、`item_condition`（1-完好 2-磨损 3-损坏）、`return_at`、`admin_name`（登记管理员）、`remark`、`is_void`（0-有效 1-已作废）、`void_reason`、`void_at`、`void_by_name`、`user_name`、`username`。
 
 ### 5. 作废归还记录 (`POST /api/return-records/{id}/void`)
 > **业务说明**：管理员发现某条归还流水登记错误，执行逻辑作废。系统会自动回滚对应的 `returned_qty` 和 `available_stock`，并重算订单状态。原记录不可物理删除。
