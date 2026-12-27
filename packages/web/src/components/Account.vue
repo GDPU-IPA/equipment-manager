@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { api, errorMessage, type ApiResponse } from '../api'
 import { applyCurrentUser, currentUser, updateSessionToken, type CurrentUser } from '../session'
-import { profileField } from '../profile'
+import { isValidEmail, profileField } from '../profile'
 import { isStrongPassword, passwordRule } from '../password'
 const account = ref({ username: '', name: '', email: '', phone: '' })
 const profileSaving = ref(false)
@@ -28,7 +28,7 @@ async function saveAccount() {
     profileError.value = '请输入姓名'
     return
   }
-  if (account.value.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account.value.email.trim())) {
+  if (account.value.email.trim() && !isValidEmail(account.value.email.trim())) {
     profileError.value = '请输入正确的邮箱'
     return
   }

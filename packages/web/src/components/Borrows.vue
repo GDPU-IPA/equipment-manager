@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { Refresh, Tickets } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 import { dueAfterDays, disableInvalidDueDate, QUICK_DUES, type OrderSummary, type Scope } from '../order'
@@ -13,8 +13,8 @@ import ReturnDrawer from './ReturnDrawer.vue'
 
 const router = useRouter()
 const {
-  scope, counts, orders, page, pageSize, total, loading, error,
-  loadOrders, selectScope, lockScope, handleSizeChange,
+  scope, counts, orders, page, pageSize, total, loading, error, cancellingId,
+  loadOrders, selectScope, lockScope, handleSizeChange, cancelOrder,
 } = useOrderList()
 
 const EMPTY_TEXT: Record<Scope, string> = {
@@ -81,30 +81,14 @@ async function confirmApprove(order: OrderSummary) {
   }
 }
 
-const cancellingId = ref<number | null>(null)
-async function cancelOrder(order: OrderSummary) {
-  if (cancellingId.value) return
-  try {
-    await ElMessageBox.confirm(`确定取消订单 #${order.id}（${order.user_name}）吗？`, '取消订单', {
-      confirmButtonText: '取消订单',
-      cancelButtonText: '再想想',
-      type: 'warning',
-    })
-  } catch {
-    return
-  }
-  cancellingId.value = order.id
-  try {
-    await api.patch(`/borrows/${order.id}/cancel`)
-    ElMessage.success('订单已取消')
-    if (approveId.value === order.id) approveId.value = null
-    lockScope()
-    await loadOrders(true)
-  } catch (reason) {
-    ElMessage.error(errorMessage(reason))
-  } finally {
-    cancellingId.value = null
-  }
+function cancelBorrow(order: OrderSummary) {
+  if (approveId.value === order.id) approveId.value = null
+  void cancelOrder(order, {
+    title: '取消订单',
+    message: `确定取消订单 #${order.id}（${order.user_name}）吗？`,
+    confirmText: '取消订单',
+    successText: '订单已取消',
+  })
 }
 
 const detailVisible = ref(false)
@@ -169,7 +153,7 @@ onMounted(() => loadOrders())
         <OrderCard v-for="order in orders" :key="order.id" :order="order" show-user>
           <template #actions>
             <template v-if="order.status === 0">
-              <el-button size="small" :loading="cancellingId === order.id" @click="cancelOrder(order)">取消订单</el-button>
+              <el-button size="small" :loading="cancellingId === order.id" @click="cancelBorrow(order)">取消订单</el-button>
               <el-button size="small" type="primary" @click="toggleApprove(order)">{{ approveId === order.id ? '收起' : '通过' }}</el-button>
             </template>
             <el-button v-else-if="order.status === 1 || order.status === 2" size="small" type="primary"

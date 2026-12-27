@@ -41,7 +41,7 @@ async function logout() {
     <el-container v-else class="app-shell">
 
       <el-aside id="sidebar" width="220px">
-        <SideNav prefetch :logging-out="loggingOut" @logout="logout" />
+        <SideNav prefetch tooltip :logging-out="loggingOut" @logout="logout" />
       </el-aside>
 
       <el-container class="app-body">

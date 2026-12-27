@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse } from './api'
 import type { OrderCounts, OrderListData, OrderSummary, Scope } from './order'
 
@@ -72,8 +73,36 @@ export function useOrderList(options: { mine?: boolean } = {}) {
     void loadOrders()
   }
 
+  const cancellingId = ref<number | null>(null)
+  async function cancelOrder(
+    order: OrderSummary,
+    options: { title: string; message: string; confirmText: string; successText: string },
+  ) {
+    if (cancellingId.value) return
+    try {
+      await ElMessageBox.confirm(options.message, options.title, {
+        confirmButtonText: options.confirmText,
+        cancelButtonText: '再想想',
+        type: 'warning',
+      })
+    } catch {
+      return
+    }
+    cancellingId.value = order.id
+    try {
+      await api.patch(`/borrows/${order.id}/cancel`)
+      ElMessage.success(options.successText)
+      lockScope()
+      await loadOrders(true)
+    } catch (reason) {
+      ElMessage.error(errorMessage(reason))
+    } finally {
+      cancellingId.value = null
+    }
+  }
+
   return {
-    scope, counts, orders, page, pageSize, total, loading, error,
-    loadOrders, selectScope, lockScope, handleSizeChange,
+    scope, counts, orders, page, pageSize, total, loading, error, cancellingId,
+    loadOrders, selectScope, lockScope, handleSizeChange, cancelOrder,
   }
 }

@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, ShoppingCart, Tickets } from '@element-plus/icons-vue'
-import { api, errorMessage } from '../api'
 import type { OrderSummary, Scope } from '../order'
 import { useOrderList } from '../order-list'
 import OrderCard from './OrderCard.vue'
@@ -12,8 +10,8 @@ import OrderTabs from './OrderTabs.vue'
 
 const router = useRouter()
 const {
-  scope, counts, orders, page, pageSize, total, loading, error,
-  loadOrders, selectScope, lockScope, handleSizeChange,
+  scope, counts, orders, page, pageSize, total, loading, error, cancellingId,
+  loadOrders, selectScope, handleSizeChange, cancelOrder,
 } = useOrderList({ mine: true })
 
 const EMPTY_TEXT: Record<Scope, string> = {
@@ -24,29 +22,13 @@ const EMPTY_TEXT: Record<Scope, string> = {
   cancelled: '没有已取消的申请',
 }
 
-const cancellingId = ref<number | null>(null)
-async function withdrawOrder(order: OrderSummary) {
-  if (cancellingId.value) return
-  try {
-    await ElMessageBox.confirm(`确定撤回订单 #${order.id} 的借用申请吗？`, '撤回申请', {
-      confirmButtonText: '撤回申请',
-      cancelButtonText: '再想想',
-      type: 'warning',
-    })
-  } catch {
-    return
-  }
-  cancellingId.value = order.id
-  try {
-    await api.patch(`/borrows/${order.id}/cancel`)
-    ElMessage.success('申请已撤回')
-    lockScope()
-    await loadOrders(true)
-  } catch (reason) {
-    ElMessage.error(errorMessage(reason))
-  } finally {
-    cancellingId.value = null
-  }
+function withdrawOrder(order: OrderSummary) {
+  void cancelOrder(order, {
+    title: '撤回申请',
+    message: `确定撤回订单 #${order.id} 的借用申请吗？`,
+    confirmText: '撤回申请',
+    successText: '申请已撤回',
+  })
 }
 
 const detailVisible = ref(false)

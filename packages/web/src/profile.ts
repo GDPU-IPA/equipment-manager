@@ -22,3 +22,7 @@ export function displayNameOf(user?: ProfileOwner | null): string {
 export function initialOf(user?: ProfileOwner | null): string {
   return displayNameOf(user).slice(0, 1).toUpperCase()
 }
+
+export function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+}

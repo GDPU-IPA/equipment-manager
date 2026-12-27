@@ -15,9 +15,10 @@ import { displayNameOf, initialOf } from '../profile'
 import { prefetchRoute } from '../router'
 import { currentUser } from '../session'
 
-const props = withDefaults(defineProps<{ prefetch?: boolean; loggingOut?: boolean }>(), {
+const props = withDefaults(defineProps<{ prefetch?: boolean; loggingOut?: boolean; tooltip?: boolean }>(), {
   prefetch: false,
   loggingOut: false,
+  tooltip: false,
 })
 const emit = defineEmits<{ (e: 'logout'): void; (e: 'select'): void }>()
 
@@ -81,7 +82,7 @@ function maybePrefetch(path: string) {
         <strong :title="displayName">{{ displayName }}</strong>
         <span>{{ roleText }}</span>
       </div>
-      <el-tooltip content="退出登录" placement="top" :disabled="!prefetch">
+      <el-tooltip content="退出登录" placement="top" :disabled="!tooltip">
         <button type="button" class="logout-button" :disabled="loggingOut" aria-label="退出登录" @click="emit('logout')">
           <el-icon><SwitchButton /></el-icon>
         </button>

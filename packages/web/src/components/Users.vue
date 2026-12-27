@@ -5,7 +5,7 @@ import { User as UserIcon } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { isStrongPassword, passwordRule } from '../password'
 import { applyCurrentUser, currentUser, updateSessionToken } from '../session'
-import { displayNameOf, initialOf, profileField, profileRecord } from '../profile'
+import { displayNameOf, initialOf, isValidEmail, profileField, profileRecord } from '../profile'
 
 interface UserRecord {
   id: number
@@ -192,7 +192,7 @@ async function saveProfile() {
     formError.value = '请输入姓名'
     return
   }
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (email && !isValidEmail(email)) {
     formError.value = '请输入正确的邮箱'
     return
   }
