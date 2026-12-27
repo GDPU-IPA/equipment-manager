@@ -105,7 +105,7 @@
 | parent_id | int | 是 | 父分类ID，`0` 表示顶级分类 | 0 |
 | name | string | 是 | 分类名称（同一父分类下不可重复） | "电子测量仪器" |
 | sort_order | int | 否 | 排序权重，数值越小越靠前 | 10 |
-| icon | string | 否 | 分类图标（URL 或 class 名） | "icon-electronic" |
+| icon | string | 否 | 分类图标（URL 或 class 名，最长 255 字符） | "icon-electronic" |
 
 `PATCH /api/categories/{id}/status` 请求体为 `{ "status": 0 }` 或 `{ "status": 1 }`。只有管理员可以新增、修改或启停分类；修改父分类时不能形成循环引用，父分类与启用器材要求处于启用状态。停用分类前要求该分类下没有启用的器材与启用的子分类（否则 409 `category_has_active_items_or_children`）；启用子分类前要求其父分类已启用（否则 409 `parent_category_is_disabled`）。
 
@@ -188,16 +188,16 @@
 ### 2. 审批借用 (`PATCH /api/borrows/{id}/approve`)
 | 字段 | 类型 | 必填 | 说明 | 示例 |
 | :--- | :--- | :--- | :--- | :--- |
-| due_date | string \| null | 否 | 预计应还时间（ISO 8601 或 `yyyy-mm-dd hh:mm:ss`），不能早于当天；不传、传 `null` 或空字符串表示未指定 | "2026-10-01T10:00:00.000Z" |
+| due_date | string \| null | 否 | 预计应还时间（ISO 8601 或 `yyyy-mm-dd hh:mm:ss`，日期须真实存在且不能早于当前时间）；不传、传 `null` 或空字符串表示未指定 | "2026-10-01T10:00:00.000Z" |
 
 * 管理员可以审批任意待审批订单（包括本人提交的申请）。
 * 订单内任一器材已停用/不存在时返回 409 `equipment_not_available`；库存不足返回 409 `insufficient_available_stock`；整个审批在事务内完成，失败不扣库存。
-* 应还时间早于服务器当天返回 400 `due_date_cannot_be_in_the_past`；未指定应还时间的订单不会计入逾期。
+* 应还时间早于服务器当前时间返回 400 `due_date_cannot_be_in_the_past`；日期不存在（如 `2027-02-30`）或格式不符返回 400 `invalid_due_date`；未指定应还时间的订单不会计入逾期。
 
 ### 2.1 修改应还时间 (`PATCH /api/borrows/{id}/due-date`)
 | 字段 | 类型 | 必填 | 说明 | 示例 |
 | :--- | :--- | :--- | :--- | :--- |
-| due_date | string \| null | 否 | 新的应还时间；规则同审批（不早于今天、不超过 10 年后）；不传、传 `null` 或空字符串表示未指定 | "2026-10-05T10:00:00.000Z" |
+| due_date | string \| null | 否 | 新的应还时间；规则同审批（日期须真实存在、不早于当前时间、不超过 10 年后）；不传、传 `null` 或空字符串表示未指定 | "2026-10-05T10:00:00.000Z" |
 
 * 仅管理员可调用，仅借用中（1）或部分归还（2）的订单可以修改，否则返回 409 `borrow_cannot_edit_due_date`。
 * 修改后逾期筛选与逾期计数即时按新时间重算；设为未指定后不再计入逾期。
