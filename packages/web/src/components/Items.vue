@@ -395,7 +395,7 @@ onMounted(() => {
             </el-select>
           </el-form-item>
           <el-form-item label="总库存" required>
-            <el-input-number v-model="form.total_stock" :min="0" :step="1" step-strictly style="width: 100%" />
+            <el-input-number v-model="form.total_stock" :min="0" :step="1" :precision="0" step-strictly style="width: 100%" />
           </el-form-item>
         </div>
         <p v-if="editingId" class="form-hint">已借出 {{ borrowedStock }} 件，总库存不能少于该数量</p>

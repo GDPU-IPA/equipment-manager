@@ -115,7 +115,7 @@ async function submitReturn() {
             <div class="return-line-fields">
               <label class="field">
                 <span>本次归还</span>
-                <el-input-number v-model="row.return_qty" :min="0" :max="row.remaining" :step="1" step-strictly style="width: 100%" />
+                <el-input-number v-model="row.return_qty" :min="0" :max="row.remaining" :step="1" :precision="0" step-strictly style="width: 100%" />
               </label>
               <label class="field">
                 <span>器材状况</span>
