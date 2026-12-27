@@ -7,10 +7,11 @@ import type { AuthenticatedRequest } from '../auth/require-auth.js';
 import {
   BorrowOperationError,
   lineStatus,
+  LINE_STATUS_TEXT,
   refreshOrderState,
   sendBorrowError,
 } from './borrow-state.js';
-import { INT4_MAX, parseId, parsePagination } from './http.js';
+import { INT4_MAX, parseId, parsePagination, profileName } from './http.js';
 import { lockBorrowOrder, lockItems } from '../locks.js';
 
 const router: Router = express.Router();
@@ -197,11 +198,6 @@ router.get('/orders', async (req: Request, res: Response) => {
   ]);
 
   const list = orders.map((order) => {
-    const profile = order.user.profile;
-    const profileName = profile && typeof profile === 'object' && !Array.isArray(profile)
-      && typeof (profile as Record<string, unknown>).name === 'string'
-      ? String((profile as Record<string, unknown>).name).trim()
-      : '';
     return {
       id: order.id,
       user_id: order.user_id,
@@ -211,7 +207,7 @@ router.get('/orders', async (req: Request, res: Response) => {
       due_date: order.due_date,
       remark: order.remark,
       username: order.user.username,
-      user_name: profileName || order.user.username,
+      user_name: profileName(order.user.profile) || order.user.username,
       items: order.order_items.map((line) => ({
         item_id: line.item.id,
         item_name: line.item.name,
@@ -273,23 +269,22 @@ router.get('/:id', async (req: Request, res: Response) => {
       ...borrow,
       user_info: {
         ...borrow.user,
-        name: typeof borrow.user.profile === 'object' && borrow.user.profile !== null
-          && 'name' in borrow.user.profile ? borrow.user.profile.name : null,
+        name: profileName(borrow.user.profile) || null,
       },
       admin_info: borrow.admin ? {
         ...borrow.admin,
-        name: typeof borrow.admin.profile === 'object' && borrow.admin.profile !== null
-          && 'name' in borrow.admin.profile ? borrow.admin.profile.name : null,
+        name: profileName(borrow.admin.profile) || null,
       } : null,
-      items: borrow.order_items.map(({ item, ...line }) => ({
-        ...line,
-        item_id: item.id,
-        item_name: item.name,
-        status: lineStatus(line, damagedItemIds.has(item.id)),
-        status_text: lineStatus(line, damagedItemIds.has(item.id)) === 1
-          ? '未还完'
-          : lineStatus(line, damagedItemIds.has(item.id)) === 2 ? '已还清' : '损坏/遗失',
-      })),
+      items: borrow.order_items.map(({ item, ...line }) => {
+        const status = lineStatus(line, damagedItemIds.has(item.id));
+        return {
+          ...line,
+          item_id: item.id,
+          item_name: item.name,
+          status,
+          status_text: LINE_STATUS_TEXT[status],
+        };
+      }),
     },
   });
 });
@@ -332,8 +327,8 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
         where: { id },
         include: { order_items: true },
       });
-      if (!order) throw new BorrowOperationError(404, 404, 'borrow_not_found');
-      if (order.status !== 0) throw new BorrowOperationError(409, 409, 'borrow_is_not_pending');
+      if (!order) throw new BorrowOperationError(404, 'borrow_not_found');
+      if (order.status !== 0) throw new BorrowOperationError(409, 'borrow_is_not_pending');
 
       const orderedLines = [...order.order_items].sort((a, b) => a.item_id - b.item_id);
       await lockItems(tx, orderedLines.map((line) => line.item_id));
@@ -344,7 +339,7 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
       const itemsById = new Map(items.map((item) => [item.id, item]));
       for (const line of orderedLines) {
         if (itemsById.get(line.item_id)?.status !== 1) {
-          throw new BorrowOperationError(409, 409, 'equipment_not_available');
+          throw new BorrowOperationError(409, 'equipment_not_available');
         }
       }
 
@@ -354,7 +349,7 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
           data: { available_stock: { decrement: line.borrow_qty } },
         });
         if (stock.count === 0) {
-          throw new BorrowOperationError(409, 409, 'insufficient_available_stock');
+          throw new BorrowOperationError(409, 'insufficient_available_stock');
         }
       }
 
@@ -367,7 +362,7 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
           status: 1,
         },
       });
-      if (changed.count === 0) throw new BorrowOperationError(409, 409, 'borrow_is_not_pending');
+      if (changed.count === 0) throw new BorrowOperationError(409, 'borrow_is_not_pending');
       return tx.borrowOrder.findUniqueOrThrow({
         where: { id },
         include: { order_items: { include: { item: { select: { id: true, name: true } } } } },
@@ -437,18 +432,18 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
         where: { id },
         include: { order_items: true },
       });
-      if (!order) throw new BorrowOperationError(404, 404, 'borrow_not_found');
+      if (!order) throw new BorrowOperationError(404, 'borrow_not_found');
       if (order.status !== 1 && order.status !== 2) {
-        throw new BorrowOperationError(409, 409, 'borrow_is_not_active');
+        throw new BorrowOperationError(409, 'borrow_is_not_active');
       }
 
       const sortedReturns = [...returns].sort((a, b) => a.item_id - b.item_id);
       await lockItems(tx, sortedReturns.map((entry) => entry.item_id));
       for (const entry of sortedReturns) {
         const line = order.order_items.find((item) => item.item_id === entry.item_id);
-        if (!line) throw new BorrowOperationError(400, 400, 'equipment_is_not_in_borrow');
+        if (!line) throw new BorrowOperationError(400, 'equipment_is_not_in_borrow');
         if (line.borrow_qty - line.returned_qty < entry.return_qty) {
-          throw new BorrowOperationError(409, 409, 'return_quantity_exceeds_unreturned_quantity');
+          throw new BorrowOperationError(409, 'return_quantity_exceeds_unreturned_quantity');
         }
 
         const updatedLine = await tx.borrowOrderItem.updateMany({
@@ -459,7 +454,7 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
           data: { returned_qty: { increment: entry.return_qty } },
         });
         if (updatedLine.count === 0) {
-          throw new BorrowOperationError(409, 409, 'return_quantity_exceeds_unreturned_quantity');
+          throw new BorrowOperationError(409, 'return_quantity_exceeds_unreturned_quantity');
         }
         await tx.returnRecord.create({
           data: {
@@ -477,7 +472,7 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
             data: { total_stock: { decrement: entry.return_qty } },
           });
           if (stock.count === 0) {
-            throw new BorrowOperationError(409, 409, 'total_stock_cannot_be_reduced');
+            throw new BorrowOperationError(409, 'total_stock_cannot_be_reduced');
           }
         } else {
           await tx.item.update({ where: { id: entry.item_id }, data: { available_stock: { increment: entry.return_qty } } });

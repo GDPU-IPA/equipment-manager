@@ -27,17 +27,17 @@ router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
         where: { id },
         select: { order_id: true },
       });
-      if (!target) throw new BorrowOperationError(404, 404, 'return_record_not_found');
+      if (!target) throw new BorrowOperationError(404, 'return_record_not_found');
       await lockBorrowOrder(tx, target.order_id);
       const record = await tx.returnRecord.findUnique({ where: { id } });
-      if (!record) throw new BorrowOperationError(404, 404, 'return_record_not_found');
-      if (record.is_void !== 0) throw new BorrowOperationError(409, 409, 'return_record_already_void');
+      if (!record) throw new BorrowOperationError(404, 'return_record_not_found');
+      if (record.is_void !== 0) throw new BorrowOperationError(409, 'return_record_already_void');
 
       const line = await tx.borrowOrderItem.findFirst({
         where: { order_id: record.order_id, item_id: record.item_id },
       });
       if (!line || line.returned_qty < record.return_qty) {
-        throw new BorrowOperationError(409, 409, 'return_record_cannot_be_reversed');
+        throw new BorrowOperationError(409, 'return_record_cannot_be_reversed');
       }
       await lockItem(tx, record.item_id);
 
@@ -52,7 +52,7 @@ router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
           data: { available_stock: { decrement: record.return_qty } },
         });
         if (stock.count === 0) {
-          throw new BorrowOperationError(409, 409, 'returned_equipment_is_already_borrowed');
+          throw new BorrowOperationError(409, 'returned_equipment_is_already_borrowed');
         }
       }
 
@@ -65,13 +65,13 @@ router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
           void_reason: reason,
         },
       });
-      if (changedRecord.count === 0) throw new BorrowOperationError(409, 409, 'return_record_already_void');
+      if (changedRecord.count === 0) throw new BorrowOperationError(409, 'return_record_already_void');
 
       const changedLine = await tx.borrowOrderItem.updateMany({
         where: { id: line.id, returned_qty: { gte: record.return_qty } },
         data: { returned_qty: { decrement: record.return_qty } },
       });
-      if (changedLine.count === 0) throw new BorrowOperationError(409, 409, 'return_record_cannot_be_reversed');
+      if (changedLine.count === 0) throw new BorrowOperationError(409, 'return_record_cannot_be_reversed');
 
       await refreshOrderState(tx, record.order_id);
 

@@ -23,3 +23,9 @@ export function parsePagination(
 export function sendError(res: Response, status: number, msg: string, data: unknown = null) {
   res.status(status).json({ code: status, msg, data });
 }
+
+export function profileName(profile: unknown): string {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return '';
+  const name = (profile as Record<string, unknown>).name;
+  return typeof name === 'string' ? name.trim() : '';
+}

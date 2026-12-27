@@ -18,6 +18,8 @@ export function lineStatus(item: BorrowLineState, hasDamagedReturn: boolean): nu
   return hasDamagedReturn ? 3 : 2;
 }
 
+export const LINE_STATUS_TEXT: Record<number, string> = { 1: '未还完', 2: '已还清', 3: '损坏/遗失' };
+
 export async function refreshOrderState(tx: Prisma.TransactionClient, orderId: number): Promise<number> {
   const lines = await tx.borrowOrderItem.findMany({ where: { order_id: orderId } });
   const damagedReturns = await tx.returnRecord.findMany({
@@ -37,11 +39,7 @@ export async function refreshOrderState(tx: Prisma.TransactionClient, orderId: n
 }
 
 export class BorrowOperationError extends Error {
-  constructor(
-    readonly statusCode: number,
-    readonly responseCode: number,
-    message: string,
-  ) {
+  constructor(readonly statusCode: number, message: string) {
     super(message);
   }
 }

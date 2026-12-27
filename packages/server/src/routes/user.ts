@@ -31,6 +31,18 @@ function isProfile(value: unknown): value is Record<string, string> {
     && Object.values(profile).every((field) => typeof field === 'string');
 }
 
+function validateProfile(profile: unknown): string | null {
+  if (!isProfile(profile)) return 'profile_with_name_is_required';
+  if ((profile.name ?? '').trim().length > 50
+    || Object.values(profile).some((field) => field.length > 255)) {
+    return 'profile_field_too_long';
+  }
+  if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {
+    return 'invalid_email';
+  }
+  return null;
+}
+
 export async function registerUser(req: Request, res: Response) {
   const { username, password, profile } = req.body ?? {};
   const normalizedUsername = typeof username === 'string' ? username.trim() : '';
@@ -43,20 +55,12 @@ export async function registerUser(req: Request, res: Response) {
     res.status(400).json({ code: 400, msg: passwordRule, data: null });
     return;
   }
-  if (!isProfile(profile)) {
-    res.status(400).json({ code: 400, msg: 'profile_with_name_is_required', data: null });
+  const profileError = validateProfile(profile);
+  if (profileError) {
+    res.status(400).json({ code: 400, msg: profileError, data: null });
     return;
   }
   const profileFields = profile as Record<string, string>;
-  if ((profileFields.name ?? '').trim().length > 50
-    || Object.values(profileFields).some((field) => field.length > 255)) {
-    res.status(400).json({ code: 400, msg: 'profile_field_too_long', data: null });
-    return;
-  }
-  if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {
-    res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
-    return;
-  }
 
   try {
     const user = await prisma.user.create({
@@ -263,16 +267,9 @@ router.patch('/:id/profile', requireAdmin, async (req: Request, res: Response) =
     res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
     return;
   }
-  if (!isProfile(profile)) {
-    res.status(400).json({ code: 400, msg: 'profile_with_name_is_required', data: null });
-    return;
-  }
-  if ((profile.name ?? '').trim().length > 50 || Object.values(profile).some((field) => field.length > 255)) {
-    res.status(400).json({ code: 400, msg: 'profile_field_too_long', data: null });
-    return;
-  }
-  if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {
-    res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
+  const profileError = validateProfile(profile);
+  if (profileError) {
+    res.status(400).json({ code: 400, msg: profileError, data: null });
     return;
   }
 

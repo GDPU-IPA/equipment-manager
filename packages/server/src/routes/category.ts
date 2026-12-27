@@ -16,6 +16,24 @@ class CategoryStatusError extends Error {
   }
 }
 
+function validateCategoryName(name: unknown): string | null {
+  return typeof name !== 'string' || !name.trim() || name.trim().length > 50
+    ? 'name_is_required_or_too_long'
+    : null;
+}
+
+function validateSortOrder(sortOrder: unknown): string | null {
+  return !Number.isInteger(sortOrder) || Math.abs(sortOrder as number) > INT4_MAX
+    ? 'sort_order_must_be_an_integer'
+    : null;
+}
+
+function validateIcon(icon: unknown): string | null {
+  return icon !== undefined && icon !== null && typeof icon !== 'string'
+    ? 'icon_must_be_a_string_or_null'
+    : null;
+}
+
 const categorySelect = {
   id: true,
   parent_id: true,
@@ -79,16 +97,19 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: 'parent_id_must_be_non_negative', data: null });
     return;
   }
-  if (typeof name !== 'string' || !name.trim() || name.trim().length > 50) {
-    res.status(400).json({ code: 400, msg: 'name_is_required_or_too_long', data: null });
+  const nameError = validateCategoryName(name);
+  if (nameError) {
+    sendError(res, 400, nameError);
     return;
   }
-  if (sortOrder !== undefined && (!Number.isInteger(sortOrder) || Math.abs(sortOrder) > INT4_MAX)) {
-    res.status(400).json({ code: 400, msg: 'sort_order_must_be_an_integer', data: null });
+  const sortError = sortOrder === undefined ? null : validateSortOrder(sortOrder);
+  if (sortError) {
+    sendError(res, 400, sortError);
     return;
   }
-  if (icon !== undefined && icon !== null && typeof icon !== 'string') {
-    res.status(400).json({ code: 400, msg: 'icon_must_be_a_string_or_null', data: null });
+  const iconError = validateIcon(icon);
+  if (iconError) {
+    sendError(res, 400, iconError);
     return;
   }
   if (!(await validateParent(parentId))) {
@@ -184,27 +205,24 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
     }
     data.parent_id = parentId;
   }
-  if (name !== undefined) {
-    if (typeof name !== 'string' || !name.trim() || name.trim().length > 50) {
-      res.status(400).json({ code: 400, msg: 'name_is_required_or_too_long', data: null });
-      return;
-    }
-    data.name = name.trim();
+  const nameError = name === undefined ? null : validateCategoryName(name);
+  if (nameError) {
+    sendError(res, 400, nameError);
+    return;
   }
-  if (sortOrder !== undefined) {
-    if (!Number.isInteger(sortOrder) || Math.abs(sortOrder) > INT4_MAX) {
-      res.status(400).json({ code: 400, msg: 'sort_order_must_be_an_integer', data: null });
-      return;
-    }
-    data.sort_order = sortOrder;
+  if (name !== undefined) data.name = name.trim();
+  const sortError = sortOrder === undefined ? null : validateSortOrder(sortOrder);
+  if (sortError) {
+    sendError(res, 400, sortError);
+    return;
   }
-  if (icon !== undefined) {
-    if (icon !== null && typeof icon !== 'string') {
-      res.status(400).json({ code: 400, msg: 'icon_must_be_a_string_or_null', data: null });
-      return;
-    }
-    data.icon = icon;
+  if (sortOrder !== undefined) data.sort_order = sortOrder;
+  const iconError = validateIcon(icon);
+  if (iconError) {
+    sendError(res, 400, iconError);
+    return;
   }
+  if (icon !== undefined) data.icon = icon;
   if (Object.keys(data).length === 0) {
     res.status(400).json({ code: 400, msg: 'no_fields_to_update', data: null });
     return;
