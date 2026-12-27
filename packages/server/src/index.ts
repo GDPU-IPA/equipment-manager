@@ -10,6 +10,7 @@ import { prisma } from './db.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const startedAt = new Date().toISOString();
 
 process.on('unhandledRejection', (reason) => {
   console.error('[unhandledRejection]', reason);
@@ -40,9 +41,9 @@ app.use((req, res, next) => {
 app.get('/api/health', async (_req, res) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
-    res.json({ code: 200, msg: 'success', data: { status: 'ok', dbConnected: true } });
+    res.json({ code: 200, msg: 'success', data: { status: 'ok', dbConnected: true, startedAt } });
   } catch {
-    res.status(503).json({ code: 503, msg: 'database_unavailable', data: { status: 'degraded', dbConnected: false } });
+    res.status(503).json({ code: 503, msg: 'database_unavailable', data: { status: 'degraded', dbConnected: false, startedAt } });
   }
 });
 
