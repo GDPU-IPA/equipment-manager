@@ -145,7 +145,7 @@ const BORROW_SCOPE_STATUS: Record<string, number[] | null> = {
 router.get('/orders', async (req: Request, res: Response) => {
   const { page, pageSize } = parsePagination(req.query, 10, 50);
   const requestedScope = typeof req.query.scope === 'string' ? req.query.scope : '';
-  if (requestedScope && !(requestedScope in BORROW_SCOPE_STATUS)) {
+  if (requestedScope && requestedScope !== 'overdue' && !(requestedScope in BORROW_SCOPE_STATUS)) {
     res.status(400).json({ code: 400, msg: 'invalid_borrow_scope', data: null });
     return;
   }
@@ -155,13 +155,21 @@ router.get('/orders', async (req: Request, res: Response) => {
   const userId = Number(user.sub);
   const userWhere: PrismaTypes.BorrowOrderWhereInput =
     user.role === 'admin' && !mineOnly ? {} : { user_id: userId };
+  const overdueWhere: PrismaTypes.BorrowOrderWhereInput = {
+    ...userWhere,
+    status: { in: [1, 2] },
+    due_date: { lt: new Date() },
+  };
 
-  const grouped = await prisma.borrowOrder.groupBy({
-    by: ['status'],
-    where: userWhere,
-    _count: { _all: true },
-  });
-  const counts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0 };
+  const [grouped, overdueTotal] = await Promise.all([
+    prisma.borrowOrder.groupBy({
+      by: ['status'],
+      where: userWhere,
+      _count: { _all: true },
+    }),
+    prisma.borrowOrder.count({ where: overdueWhere }),
+  ]);
+  const counts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0, overdue: overdueTotal };
   for (const row of grouped) {
     const amount = row._count._all;
     counts.all += amount;
@@ -172,11 +180,13 @@ router.get('/orders', async (req: Request, res: Response) => {
   }
   const scope = requestedScope
     || (counts.pending > 0 ? 'pending' : counts.borrowed > 0 ? 'borrowed' : 'all');
-  const statusList = BORROW_SCOPE_STATUS[scope];
-  const where: PrismaTypes.BorrowOrderWhereInput = {
-    ...userWhere,
-    ...(statusList ? { status: { in: statusList } } : {}),
-  };
+  const statusList = scope === 'overdue' ? undefined : BORROW_SCOPE_STATUS[scope];
+  const where: PrismaTypes.BorrowOrderWhereInput = scope === 'overdue'
+    ? overdueWhere
+    : {
+        ...userWhere,
+        ...(statusList ? { status: { in: statusList } } : {}),
+      };
 
   const [total, orders] = await prisma.$transaction([
     prisma.borrowOrder.count({ where }),
@@ -186,11 +196,15 @@ router.get('/orders', async (req: Request, res: Response) => {
       take: pageSize,
       orderBy: scope === 'pending'
         ? [{ submit_at: 'asc' }, { id: 'asc' }]
-        : [{ submit_at: 'desc' }, { id: 'desc' }],
+        : scope === 'overdue'
+          ? [{ due_date: 'asc' }, { id: 'asc' }]
+          : [{ submit_at: 'desc' }, { id: 'desc' }],
       include: {
         user: { select: { username: true, profile: true } },
         order_items: {
-          include: { item: { select: { id: true, name: true } } },
+          include: {
+            item: { select: { id: true, name: true, available_stock: true, total_stock: true, status: true } },
+          },
           orderBy: { id: 'asc' },
         },
       },
@@ -213,6 +227,9 @@ router.get('/orders', async (req: Request, res: Response) => {
         item_name: line.item.name,
         borrow_qty: line.borrow_qty,
         returned_qty: line.returned_qty,
+        available_stock: line.item.available_stock,
+        total_stock: line.item.total_stock,
+        item_status: line.item.status,
       })),
     };
   });
@@ -235,7 +252,7 @@ router.get('/:id', async (req: Request, res: Response) => {
       admin: { select: { username: true, profile: true } },
       order_items: {
         include: {
-          item: { select: { id: true, name: true } },
+          item: { select: { id: true, name: true, available_stock: true, total_stock: true } },
         },
         orderBy: { id: 'asc' },
       },
@@ -281,6 +298,8 @@ router.get('/:id', async (req: Request, res: Response) => {
           ...line,
           item_id: item.id,
           item_name: item.name,
+          available_stock: item.available_stock,
+          total_stock: item.total_stock,
           status,
           status_text: LINE_STATUS_TEXT[status],
         };

@@ -7,7 +7,11 @@ import { formatShort, type OrderDetail } from '../order'
 interface ReturnRow {
   item_id: number
   item_name: string
+  borrowed: number
+  returned: number
   remaining: number
+  available_stock: number
+  total_stock: number
   return_qty: number
   item_condition: number
   remark: string
@@ -43,7 +47,11 @@ async function loadOrder(orderId: number) {
       .map(item => ({
         item_id: item.item_id,
         item_name: item.item_name,
+        borrowed: item.borrow_qty,
+        returned: item.returned_qty,
         remaining: item.borrow_qty - item.returned_qty,
+        available_stock: item.available_stock,
+        total_stock: item.total_stock,
         return_qty: item.borrow_qty - item.returned_qty,
         item_condition: 1,
         remark: '',
@@ -110,8 +118,9 @@ async function submitReturn() {
           <div v-for="row in rows" :key="row.item_id" class="return-line">
             <div class="return-line-head">
               <strong>{{ row.item_name }}</strong>
-              <span class="muted">未还 {{ row.remaining }}</span>
+              <span class="muted">共借 {{ row.borrowed }} · 已还 {{ row.returned }} · 未还 {{ row.remaining }}</span>
             </div>
+            <p class="stock-note">当前可借 {{ row.available_stock }} / {{ row.total_stock }}</p>
             <div class="return-line-fields">
               <label class="field">
                 <span>本次归还</span>
@@ -208,6 +217,12 @@ async function submitReturn() {
 .return-line-head strong {
   font-size: 14px;
   color: #1f2937;
+}
+
+.stock-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--app-muted);
 }
 
 .return-line-fields {

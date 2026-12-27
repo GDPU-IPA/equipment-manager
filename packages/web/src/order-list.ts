@@ -3,7 +3,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse } from './api'
 import type { OrderCounts, OrderListData, OrderSummary, Scope } from './order'
 
-const EMPTY_COUNTS: OrderCounts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0 }
+const EMPTY_COUNTS: OrderCounts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0, overdue: 0 }
 
 export function useOrderList(options: { mine?: boolean } = {}) {
   const scope = ref<Scope>('all')

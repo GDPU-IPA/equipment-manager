@@ -21,6 +21,7 @@ const EMPTY_TEXT: Record<Scope, string> = {
   all: '还没有成员提交借用申请',
   pending: '没有等待审批的申请',
   borrowed: '当前没有借出中的订单',
+  overdue: '当前没有逾期未还的订单',
   returned: '还没有已结清的订单',
   cancelled: '没有已取消的订单',
 }
@@ -49,6 +50,12 @@ function toggleApprove(order: OrderSummary) {
 function pickQuickDue(days: number) {
   quickDueDays.value = days
   approveDue.value = dueAfterDays(days)
+}
+
+function stockHint(line: OrderSummary['items'][number]) {
+  if (line.item_status !== 1) return `已停用（可借 ${line.available_stock}/${line.total_stock}）`
+  if (line.available_stock < line.borrow_qty) return `库存不足（可借 ${line.available_stock}/${line.total_stock}）`
+  return `可借 ${line.available_stock}/${line.total_stock}`
 }
 
 function closeApprove() {
@@ -163,6 +170,15 @@ onMounted(() => loadOrders())
           <template #extra>
             <div v-if="approveId === order.id" class="approve-panel">
               <div class="approve-row">
+                <span class="approve-label">器材库存</span>
+                <div class="approve-stocks">
+                  <span v-for="line in order.items" :key="line.item_id" class="stock-chip"
+                    :class="{ short: line.item_status !== 1 || line.available_stock < line.borrow_qty }">
+                    {{ line.item_name }} ×{{ line.borrow_qty }} · {{ stockHint(line) }}
+                  </span>
+                </div>
+              </div>
+              <div class="approve-row">
                 <span class="approve-label">应还时间</span>
                 <div class="quick-dues">
                   <button v-for="days in QUICK_DUES" :key="days" type="button" class="quick-chip"
@@ -241,6 +257,26 @@ onMounted(() => loadOrders())
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.approve-stocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stock-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eaf2ff;
+  color: #344054;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.stock-chip.short {
+  background: #fdecec;
+  color: #b42318;
 }
 
 .approve-label {

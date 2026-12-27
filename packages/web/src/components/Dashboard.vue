@@ -16,7 +16,7 @@ import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { currentUser } from '../session'
 import type { OrderCounts } from '../order'
 
-const EMPTY_COUNTS: OrderCounts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0 }
+const EMPTY_COUNTS: OrderCounts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0, overdue: 0 }
 
 const router = useRouter()
 const equipmentTotal = ref(0)
@@ -35,7 +35,9 @@ const ownPending = computed(() => ownCounts.value.pending)
 const stats = computed(() => {
   const hint = pendingApprovals.value > 0
     ? `待审批 ${pendingApprovals.value}`
-    : visibleCounts.value.borrowed > 0 ? `借出中 ${visibleCounts.value.borrowed}` : ''
+    : visibleCounts.value.overdue > 0
+      ? `已逾期 ${visibleCounts.value.overdue}`
+      : visibleCounts.value.borrowed > 0 ? `借出中 ${visibleCounts.value.borrowed}` : ''
   const list = [
     { key: 'equipment', label: '器材数量', value: equipmentTotal.value, icon: Monitor, hint: '' },
     { key: 'orders', label: '借用订单', value: visibleCounts.value.all, icon: Tickets, hint },
@@ -58,6 +60,21 @@ const banner = computed(() => {
         title: `你有 ${pendingApprovals.value} 条借用申请等待审批`,
         sub: '管理员通过后即可领取器材',
         action: '查看进度',
+        to: '/my-borrows',
+      }
+  }
+  if (visibleCounts.value.overdue > 0) {
+    return isAdmin.value
+      ? {
+        title: `有 ${visibleCounts.value.overdue} 条借用已逾期未还`,
+        sub: '可在借用审批页「已逾期」中查看并跟进归还',
+        action: '去查看',
+        to: '/borrows',
+      }
+      : {
+        title: `你有 ${visibleCounts.value.overdue} 条借用已逾期`,
+        sub: '请尽快归还器材，或联系管理员处理',
+        action: '去查看',
         to: '/my-borrows',
       }
   }

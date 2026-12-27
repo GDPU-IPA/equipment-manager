@@ -96,7 +96,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
           <li v-for="line in detail.items" :key="line.item_id">
             <div class="line-main">
               <strong>{{ line.item_name }}</strong>
-              <span class="muted">借 {{ line.borrow_qty }} · 已还 {{ line.returned_qty }}</span>
+              <span class="muted">借 {{ line.borrow_qty }} · 已还 {{ line.returned_qty }} · 当前可借 {{ line.available_stock }}/{{ line.total_stock }}</span>
             </div>
             <el-tag :type="line.status === 2 ? 'success' : line.status === 3 ? 'danger' : 'warning'"
               size="small" round effect="light">{{ line.status_text }}</el-tag>

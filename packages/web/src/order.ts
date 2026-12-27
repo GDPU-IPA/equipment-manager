@@ -8,7 +8,15 @@ export interface OrderSummary {
   remark: string | null
   username: string
   user_name: string
-  items: Array<{ item_id: number; item_name: string; borrow_qty: number; returned_qty: number }>
+  items: Array<{
+    item_id: number
+    item_name: string
+    borrow_qty: number
+    returned_qty: number
+    available_stock: number
+    total_stock: number
+    item_status: number
+  }>
 }
 
 export interface OrderCounts {
@@ -17,6 +25,7 @@ export interface OrderCounts {
   borrowed: number
   returned: number
   cancelled: number
+  overdue: number
 }
 
 export interface OrderListData {
@@ -43,6 +52,8 @@ export interface OrderDetail {
     item_name: string
     borrow_qty: number
     returned_qty: number
+    available_stock: number
+    total_stock: number
     status: number
     status_text: string
   }>
@@ -58,7 +69,7 @@ export interface OrderDetail {
   }>
 }
 
-export type Scope = 'all' | 'pending' | 'borrowed' | 'returned' | 'cancelled'
+export type Scope = 'all' | 'pending' | 'borrowed' | 'overdue' | 'returned' | 'cancelled'
 
 export const ORDER_STATUS: Record<number, string> = {
   0: '待审批', 1: '借用中', 2: '部分归还', 3: '已结清', 4: '已取消',
@@ -70,6 +81,7 @@ export const SCOPES: Array<{ key: Scope; label: string }> = [
   { key: 'all', label: '全部' },
   { key: 'pending', label: '待审批' },
   { key: 'borrowed', label: '借出中' },
+  { key: 'overdue', label: '已逾期' },
   { key: 'returned', label: '已结清' },
   { key: 'cancelled', label: '已取消' },
 ]

@@ -18,6 +18,7 @@ const EMPTY_TEXT: Record<Scope, string> = {
   all: '还没有提交过借用申请',
   pending: '没有等待审批的申请',
   borrowed: '当前没有借出中的订单',
+  overdue: '当前没有逾期未还的借用',
   returned: '还没有已结清的订单',
   cancelled: '没有已取消的申请',
 }
