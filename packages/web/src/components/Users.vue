@@ -92,6 +92,10 @@ async function loadUsers(silent = false) {
       },
     })
     if (req !== usersReq) return
+    if (!data.data.list.length && data.data.total > 0 && page.value > 1) {
+      page.value = Math.ceil(data.data.total / pageSize.value)
+      return loadUsers(silent)
+    }
     users.value = data.data.list
     total.value = data.data.total
   } catch (reason) {
