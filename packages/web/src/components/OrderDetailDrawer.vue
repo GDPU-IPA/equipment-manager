@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse } from '../api'
+import { dateStamp, downloadCsv } from '../csv'
+import { buildSingleOrderRows, SINGLE_ORDER_HEADERS } from '../export'
 import {
   conditionTagType,
   conditionText,
@@ -55,6 +57,13 @@ function itemName(itemId: number) {
   return detail.value?.items.find(item => item.item_id === itemId)?.item_name || `#${itemId}`
 }
 
+function exportOrderDetail() {
+  if (!detail.value) return
+  const rows = buildSingleOrderRows(detail.value)
+  downloadCsv(`借用明细-订单${detail.value.id}-${dateStamp()}.csv`, SINGLE_ORDER_HEADERS, rows)
+  ElMessage.success('已导出该订单的借用明细')
+}
+
 async function voidRecord(record: OrderDetail['return_records'][number]) {
   if (!detail.value) return
   try {
@@ -78,6 +87,9 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
     <div v-loading="loading" class="drawer-body">
       <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
       <template v-if="detail">
+        <div class="drawer-toolbar">
+          <el-button size="small" @click="exportOrderDetail">导出明细 CSV</el-button>
+        </div>
         <div class="detail-grid">
           <div><span>借用人</span><strong>{{ detail.user_info?.name || detail.user_info?.username || '-' }}</strong></div>
           <div><span>订单状态</span><strong>{{ orderStatusText(detail.status) }}</strong></div>
@@ -127,6 +139,12 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
 <style scoped>
 .drawer-body {
   min-height: 120px;
+}
+
+.drawer-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
 }
 
 .detail-grid {
