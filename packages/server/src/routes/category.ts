@@ -6,7 +6,7 @@ import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
 import { INT4_MAX, parseId, sendError } from './http.js';
-import { lockCategory } from '../locks.js';
+import { lockCatalog, lockCategory } from '../locks.js';
 
 const router: Router = express.Router();
 
@@ -112,23 +112,28 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
     sendError(res, 400, iconError);
     return;
   }
-  if (!(await validateParent(parentId))) {
-    res.status(400).json({ code: 400, msg: 'parent_category_not_found', data: null });
-    return;
-  }
-
   try {
-    const category = await prisma.itemCategory.create({
-      data: {
-        parent_id: parentId,
-        name: name.trim(),
-        ...(sortOrder !== undefined ? { sort_order: sortOrder } : {}),
-        ...(icon !== undefined ? { icon } : {}),
-      },
-      select: categorySelect,
+    const category = await prisma.$transaction(async (tx) => {
+      await lockCatalog(tx);
+      if (!(await validateParent(parentId, undefined, tx))) {
+        throw new CategoryStatusError(400, 'parent_category_not_found');
+      }
+      return tx.itemCategory.create({
+        data: {
+          parent_id: parentId,
+          name: name.trim(),
+          ...(sortOrder !== undefined ? { sort_order: sortOrder } : {}),
+          ...(icon !== undefined ? { icon } : {}),
+        },
+        select: categorySelect,
+      });
     });
     res.status(201).json({ code: 201, msg: 'success', data: category });
   } catch (error) {
+    if (error instanceof CategoryStatusError) {
+      sendError(res, error.statusCode, error.message, error.details);
+      return;
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       res.status(409).json({ code: 409, msg: 'category_name_already_exists_under_parent', data: null });
       return;
@@ -150,6 +155,7 @@ router.patch('/:id/status', requireAdmin, async (req: Request, res: Response) =>
   }
   try {
     await prisma.$transaction(async (tx) => {
+      await lockCatalog(tx);
       await lockCategory(tx, id);
       const current = await tx.itemCategory.findUnique({
         where: { id },
@@ -191,20 +197,7 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
     return;
   }
-  const current = await prisma.itemCategory.findUnique({ where: { id }, select: { id: true } });
-  if (!current) {
-    res.status(404).json({ code: 404, msg: 'category_not_found', data: null });
-    return;
-  }
-
   const data: PrismaTypes.ItemCategoryUpdateInput = {};
-  if (parentId !== undefined) {
-    if (!Number.isInteger(parentId) || parentId < 0 || parentId > INT4_MAX || !(await validateParent(parentId, id))) {
-      res.status(400).json({ code: 400, msg: 'invalid_parent_category', data: null });
-      return;
-    }
-    data.parent_id = parentId;
-  }
   const nameError = name === undefined ? null : validateCategoryName(name);
   if (nameError) {
     sendError(res, 400, nameError);
@@ -223,15 +216,30 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
     return;
   }
   if (icon !== undefined) data.icon = icon;
-  if (Object.keys(data).length === 0) {
-    res.status(400).json({ code: 400, msg: 'no_fields_to_update', data: null });
-    return;
-  }
 
   try {
-    const category = await prisma.itemCategory.update({ where: { id }, data, select: categorySelect });
+    const category = await prisma.$transaction(async (tx) => {
+      await lockCatalog(tx);
+      const current = await tx.itemCategory.findUnique({ where: { id }, select: { id: true } });
+      if (!current) throw new CategoryStatusError(404, 'category_not_found');
+      if (parentId !== undefined) {
+        if (!Number.isInteger(parentId) || parentId < 0 || parentId > INT4_MAX
+          || !(await validateParent(parentId, id, tx))) {
+          throw new CategoryStatusError(400, 'invalid_parent_category');
+        }
+        data.parent_id = parentId;
+      }
+      if (Object.keys(data).length === 0) {
+        throw new CategoryStatusError(400, 'no_fields_to_update');
+      }
+      return tx.itemCategory.update({ where: { id }, data, select: categorySelect });
+    });
     res.json({ code: 200, msg: 'success', data: category });
   } catch (error) {
+    if (error instanceof CategoryStatusError) {
+      sendError(res, error.statusCode, error.message, error.details);
+      return;
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       res.status(409).json({ code: 409, msg: 'category_name_already_exists_under_parent', data: null });
       return;

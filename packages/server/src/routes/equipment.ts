@@ -5,7 +5,7 @@ import type { Prisma } from '../db.js';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import { INT4_MAX, parseId, parsePagination, sendError } from './http.js';
-import { lockItem } from '../locks.js';
+import { lockCatalog, lockItem } from '../locks.js';
 
 const router: Router = Router();
 
@@ -216,23 +216,29 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
         return;
     }
 
-    const category = await prisma.itemCategory.findFirst({ where: { id: category_id, status: 1 }, select: { id: true } });
-    if (!category) {
+    const created = await prisma.$transaction(async (tx) => {
+        await lockCatalog(tx);
+        const category = await tx.itemCategory.findFirst({
+            where: { id: category_id, status: 1 },
+            select: { id: true },
+        });
+        if (!category) return null;
+        return tx.item.create({
+            data: {
+                name: name.trim(),
+                category_id,
+                description: typeof description === 'string' ? description : null,
+                total_stock,
+                available_stock: Number.isInteger(available_stock) ? available_stock : total_stock,
+                status: status === 0 ? 0 : 1,
+            },
+            select: itemBaseSelect,
+        });
+    });
+    if (!created) {
         res.status(400).json({ code: 400, msg: 'category_not_found', data: null });
         return;
     }
-
-    const created = await prisma.item.create({
-        data: {
-            name: name.trim(),
-            category_id,
-            description: typeof description === 'string' ? description : null,
-            total_stock,
-            available_stock: Number.isInteger(available_stock) ? available_stock : total_stock,
-            status: status === 0 ? 0 : 1,
-        },
-        select: itemBaseSelect,
-    });
 
     res.status(201).json({ code: 201, msg: 'success', data: created });
 });
@@ -242,12 +248,6 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
     const id = parseId(req.params.id);
     if (id === null) {
         res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
-        return;
-    }
-
-    const current = await prisma.item.findUnique({ where: { id }, select: { id: true, category_id: true } });
-    if (!current) {
-        res.status(404).json({ code: 404, msg: 'equipment_not_found', data: null });
         return;
     }
 
@@ -274,11 +274,6 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
             res.status(400).json({ code: 400, msg: 'invalid_category_id', data: null });
             return;
         }
-        const category = await prisma.itemCategory.findFirst({ where: { id: category_id, status: 1 }, select: { id: true } });
-        if (!category) {
-            res.status(400).json({ code: 400, msg: 'category_not_found', data: null });
-            return;
-        }
         data.category = { connect: { id: category_id } };
     }
 
@@ -291,17 +286,6 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
         sendError(res, 400, statusError);
         return;
     }
-    if (status === 1 && category_id === undefined) {
-        const category = await prisma.itemCategory.findFirst({
-            where: { id: current.category_id, status: 1 },
-            select: { id: true },
-        });
-        if (!category) {
-            res.status(400).json({ code: 400, msg: 'category_is_disabled', data: null });
-            return;
-        }
-    }
-
     if (status !== undefined) {
         data.status = status;
     }
@@ -312,7 +296,29 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
 
     try {
         const result = await prisma.$transaction(async (tx) => {
+            if (category_id !== undefined || status !== undefined) {
+                await lockCatalog(tx);
+            }
             await lockItem(tx, id);
+            const current = await tx.item.findUnique({
+                where: { id },
+                select: { category_id: true },
+            });
+            if (!current) return { missing: true as const };
+
+            if (category_id !== undefined || status === 1) {
+                const targetCategoryId = category_id !== undefined ? category_id : current.category_id;
+                const category = await tx.itemCategory.findFirst({
+                    where: { id: targetCategoryId, status: 1 },
+                    select: { id: true },
+                });
+                if (!category) {
+                    return {
+                        categoryError: category_id !== undefined ? 'category_not_found' as const : 'category_is_disabled' as const,
+                    };
+                }
+            }
+
             const updateData: Prisma.ItemUpdateInput = { ...data };
             if (total_stock !== undefined) {
                 const activeLines = await tx.borrowOrderItem.findMany({
@@ -327,6 +333,14 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
             const updated = await tx.item.update({ where: { id }, data: updateData, select: itemBaseSelect });
             return { updated };
         });
+        if ('missing' in result) {
+            res.status(404).json({ code: 404, msg: 'equipment_not_found', data: null });
+            return;
+        }
+        if ('categoryError' in result) {
+            res.status(400).json({ code: 400, msg: result.categoryError, data: null });
+            return;
+        }
         if ('borrowed' in result) {
             res.status(400).json({
                 code: 400,
@@ -360,22 +374,23 @@ router.patch('/:id/status', requireAdmin, async (req: Request, res: Response) =>
         return;
     }
 
-    const item = await prisma.item.findUnique({
-        where: { id },
-        select: { id: true, category: { select: { status: true } } },
+    const result = await prisma.$transaction(async (tx) => {
+        await lockCatalog(tx);
+        const item = await tx.item.findUnique({
+            where: { id },
+            select: { id: true, category: { select: { status: true } } },
+        });
+        if (!item) return { missing: true as const };
+        if (status === 1 && item.category.status !== 1) return { categoryDisabled: true as const };
+        await tx.item.updateMany({ where: { id }, data: { status } });
+        return { ok: true as const };
     });
-    if (!item) {
+    if ('missing' in result) {
         res.status(404).json({ code: 404, msg: 'equipment_not_found', data: null });
         return;
     }
-    if (status === 1 && item.category.status !== 1) {
+    if ('categoryDisabled' in result) {
         res.status(400).json({ code: 400, msg: 'category_is_disabled', data: null });
-        return;
-    }
-
-    const updated = await prisma.item.updateMany({ where: { id }, data: { status } });
-    if (updated.count === 0) {
-        res.status(404).json({ code: 404, msg: 'equipment_not_found', data: null });
         return;
     }
     res.json({ code: 200, msg: 'success', data: { id, status } });
