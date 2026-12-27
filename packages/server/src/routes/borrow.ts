@@ -4,8 +4,14 @@ import type { Prisma as PrismaTypes } from '../db.js';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
-import { BorrowOperationError, lineStatus, orderStatus, sendBorrowError } from './borrow-state.js';
+import {
+  BorrowOperationError,
+  lineStatus,
+  refreshOrderState,
+  sendBorrowError,
+} from './borrow-state.js';
 import { INT4_MAX, parseId, parsePagination } from './http.js';
+import { lockBorrowOrder } from '../locks.js';
 
 const router: Router = express.Router();
 
@@ -315,6 +321,7 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
   const adminId = currentUserId(req);
   try {
     const updated = await prisma.$transaction(async (tx) => {
+      await lockBorrowOrder(tx, id);
       const order = await tx.borrowOrder.findUnique({
         where: { id },
         include: { order_items: true },
@@ -418,6 +425,7 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      await lockBorrowOrder(tx, id);
       const order = await tx.borrowOrder.findUnique({
         where: { id },
         include: { order_items: true },
@@ -427,7 +435,8 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
         throw new BorrowOperationError(409, 409, 'borrow_is_not_active');
       }
 
-      for (const entry of returns) {
+      const sortedReturns = [...returns].sort((a, b) => a.item_id - b.item_id);
+      for (const entry of sortedReturns) {
         const line = order.order_items.find((item) => item.item_id === entry.item_id);
         if (!line) throw new BorrowOperationError(400, 400, 'equipment_is_not_in_borrow');
         if (line.borrow_qty - line.returned_qty < entry.return_qty) {
@@ -465,23 +474,9 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
         } else {
           await tx.item.update({ where: { id: entry.item_id }, data: { available_stock: { increment: entry.return_qty } } });
         }
-        line.returned_qty += entry.return_qty;
       }
 
-      const updatedLines = await tx.borrowOrderItem.findMany({ where: { order_id: id } });
-      const damagedReturns = await tx.returnRecord.findMany({
-        where: { order_id: id, is_void: 0, item_condition: 3 },
-        select: { item_id: true },
-      });
-      const damagedItemIds = new Set(damagedReturns.map((record) => record.item_id));
-      for (const line of updatedLines) {
-        await tx.borrowOrderItem.update({
-          where: { id: line.id },
-          data: { status: lineStatus(line, damagedItemIds.has(line.item_id)) },
-        });
-      }
-      const updatedOrderStatus = orderStatus(updatedLines);
-      await tx.borrowOrder.update({ where: { id }, data: { status: updatedOrderStatus } });
+      await refreshOrderState(tx, id);
       return tx.borrowOrder.findUniqueOrThrow({
         where: { id },
         include: { order_items: { include: { item: { select: { id: true, name: true } } } } },
