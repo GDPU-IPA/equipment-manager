@@ -88,9 +88,10 @@ app.use((error: Error & { status?: number; code?: string }, req: Request, res: R
     next(error);
     return;
   }
-  if (error.status === 400 || error.status === 413) {
+  if (error.status === 400 || error.status === 413 || error.status === 415) {
     const status = error.status;
-    res.status(status).json({ code: status, msg: status === 400 ? 'invalid_json' : 'payload_too_large', data: null });
+    const msg = status === 400 ? 'invalid_json' : status === 413 ? 'payload_too_large' : 'unsupported_media_type';
+    res.status(status).json({ code: status, msg, data: null });
     return;
   }
   if (error instanceof Prisma.PrismaClientValidationError
