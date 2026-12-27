@@ -92,6 +92,8 @@ const ERROR_TEXT: Record<string, string> = {
   invalid_characters: '输入内容包含非法字符',
   invalid_request: '请求参数不合法',
   invalid_due_date: '应还时间格式不正确',
+  invalid_date_range: '时间范围格式不正确，开始日期不能晚于结束日期',
+  borrow_cannot_edit_due_date: '只有借用中或部分归还的订单可以修改应还时间',
   due_date_cannot_be_in_the_past: '应还时间不能早于今天',
   due_date_out_of_range: '应还时间不能超过 10 年后',
   due_date_is_required: '请选择应还时间',

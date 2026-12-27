@@ -32,6 +32,20 @@ function validateItemList(items: unknown): items is Array<{ item_id: number; bor
   return true;
 }
 
+function parseDueDate(value: unknown): { ok: true; dueDate: Date | null } | { ok: false; msg: string } {
+  if (value === undefined || value === null || value === '') return { ok: true, dueDate: null };
+  if (typeof value !== 'string' || !value.trim()) return { ok: false, msg: 'invalid_due_date' };
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return { ok: false, msg: 'invalid_due_date' };
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const maxDueDate = new Date();
+  maxDueDate.setFullYear(maxDueDate.getFullYear() + 10);
+  if (parsed.getTime() < startOfToday.getTime()) return { ok: false, msg: 'due_date_cannot_be_in_the_past' };
+  if (parsed.getTime() > maxDueDate.getTime()) return { ok: false, msg: 'due_date_out_of_range' };
+  return { ok: true, dueDate: parsed };
+}
+
 function validateReturns(returns: unknown): returns is Array<{
   item_id: number;
   return_qty: number;
@@ -327,36 +341,16 @@ router.get('/:id', async (req: Request, res: Response) => {
 // PATCH /api/borrows/:id/approve
 router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) => {
   const id = parseId(req.params.id);
-  const dueDateValue = req.body?.due_date;
   if (id === null) {
     res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
     return;
   }
-  let dueDate: Date | null = null;
-  if (dueDateValue !== undefined && dueDateValue !== null && dueDateValue !== '') {
-    if (typeof dueDateValue !== 'string' || !dueDateValue.trim()) {
-      res.status(400).json({ code: 400, msg: 'invalid_due_date', data: null });
-      return;
-    }
-    const parsedDueDate = new Date(dueDateValue);
-    if (Number.isNaN(parsedDueDate.getTime())) {
-      res.status(400).json({ code: 400, msg: 'invalid_due_date', data: null });
-      return;
-    }
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    const maxDueDate = new Date();
-    maxDueDate.setFullYear(maxDueDate.getFullYear() + 10);
-    if (parsedDueDate.getTime() < startOfToday.getTime()) {
-      res.status(400).json({ code: 400, msg: 'due_date_cannot_be_in_the_past', data: null });
-      return;
-    }
-    if (parsedDueDate.getTime() > maxDueDate.getTime()) {
-      res.status(400).json({ code: 400, msg: 'due_date_out_of_range', data: null });
-      return;
-    }
-    dueDate = parsedDueDate;
+  const due = parseDueDate(req.body?.due_date);
+  if (!due.ok) {
+    res.status(400).json({ code: 400, msg: due.msg, data: null });
+    return;
   }
+  const dueDate = due.dueDate;
 
   const adminId = currentUserId(req);
   try {
@@ -402,6 +396,43 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
         },
       });
       if (changed.count === 0) throw new BorrowOperationError(409, 'borrow_is_not_pending');
+      return tx.borrowOrder.findUniqueOrThrow({
+        where: { id },
+        include: { order_items: { include: { item: { select: { id: true, name: true } } } } },
+      });
+    });
+    res.json({ code: 200, msg: 'success', data: updated });
+  } catch (error) {
+    if (sendBorrowError(res, error)) return;
+    throw error;
+  }
+});
+
+// PATCH /api/borrows/:id/due-date
+router.patch('/:id/due-date', requireAdmin, async (req: Request, res: Response) => {
+  const id = parseId(req.params.id);
+  if (id === null) {
+    res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
+    return;
+  }
+  const due = parseDueDate(req.body?.due_date);
+  if (!due.ok) {
+    res.status(400).json({ code: 400, msg: due.msg, data: null });
+    return;
+  }
+  try {
+    const updated = await prisma.$transaction(async (tx) => {
+      await lockBorrowOrder(tx, id);
+      const order = await tx.borrowOrder.findUnique({ where: { id }, select: { status: true } });
+      if (!order) throw new BorrowOperationError(404, 'borrow_not_found');
+      if (order.status !== 1 && order.status !== 2) {
+        throw new BorrowOperationError(409, 'borrow_cannot_edit_due_date');
+      }
+      const changed = await tx.borrowOrder.updateMany({
+        where: { id, status: { in: [1, 2] } },
+        data: { due_date: due.dueDate },
+      });
+      if (changed.count === 0) throw new BorrowOperationError(409, 'borrow_cannot_edit_due_date');
       return tx.borrowOrder.findUniqueOrThrow({
         where: { id },
         include: { order_items: { include: { item: { select: { id: true, name: true } } } } },

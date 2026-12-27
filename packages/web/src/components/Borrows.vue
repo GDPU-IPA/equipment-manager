@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Refresh, Tickets } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
-import { dueAfterDays, disableInvalidDueDate, QUICK_DUES, type OrderSummary, type Scope } from '../order'
+import { disableInvalidDueDate, QUICK_DUES, type OrderSummary, type Scope } from '../order'
+import { useDuePicker } from '../due-picker'
 import { useOrderList } from '../order-list'
 import DateRangeFilter from './DateRangeFilter.vue'
 import ExportDetailDialog from './ExportDetailDialog.vue'
@@ -30,12 +31,31 @@ const EMPTY_TEXT: Record<Scope, string> = {
 
 // 审批通过（行内展开）
 const approveId = ref<number | null>(null)
-const approveDue = ref('')
-const quickDueDays = ref<number | 'unset' | null>(7)
 const approving = ref(false)
+const {
+  value: approveDue,
+  quick: quickDueDays,
+  pickQuick: pickQuickDue,
+  pickUnset: pickUnsetDue,
+  resetToDays: resetApproveDue,
+  resolve: resolveApproveDue,
+} = useDuePicker()
+
+// 修改应还时间（行内展开）
+const dueEditorId = ref<number | null>(null)
+const savingDue = ref(false)
+const {
+  value: editDue,
+  quick: editQuickDue,
+  pickQuick: pickEditQuickDue,
+  pickUnset: pickEditUnsetDue,
+  resetToDate: resetEditDue,
+  resolve: resolveEditDue,
+} = useDuePicker()
 
 function changeScope(next: Scope) {
   approveId.value = null
+  dueEditorId.value = null
   selectScope(next)
 }
 
@@ -44,37 +64,25 @@ function toggleApprove(order: OrderSummary) {
     approveId.value = null
     return
   }
+  dueEditorId.value = null
   approveId.value = order.id
-  quickDueDays.value = 7
-  approveDue.value = dueAfterDays(7)
+  resetApproveDue(7)
 }
 
-function pickQuickDue(days: number) {
-  quickDueDays.value = days
-  approveDue.value = dueAfterDays(days)
-}
-
-function pickUnsetDue() {
-  quickDueDays.value = 'unset'
-  approveDue.value = ''
-}
-
-watch(approveDue, (value) => {
-  if (quickDueDays.value === 'unset') {
-    if (value) quickDueDays.value = null
+function toggleDueEditor(order: OrderSummary) {
+  if (dueEditorId.value === order.id) {
+    dueEditorId.value = null
     return
   }
-  if (!value) {
-    quickDueDays.value = null
-    return
-  }
-  if (typeof quickDueDays.value === 'number') {
-    const days = quickDueDays.value
-    const expected = new Date(dueAfterDays(days).replace(' ', 'T')).getTime()
-    const actual = new Date(value.replace(' ', 'T')).getTime()
-    if (Math.abs(expected - actual) > 1500) quickDueDays.value = null
-  }
-})
+  approveId.value = null
+  dueEditorId.value = order.id
+  resetEditDue(order.due_date)
+}
+
+function closeDueEditor() {
+  if (savingDue.value) return
+  dueEditorId.value = null
+}
 
 function stockHint(line: OrderSummary['items'][number]) {
   if (line.item_status !== 1) return `已停用（可借 ${line.available_stock}/${line.total_stock}）`
@@ -89,22 +97,14 @@ function closeApprove() {
 
 async function confirmApprove(order: OrderSummary) {
   if (approving.value) return
-  let dueDate: string | null = null
-  if (quickDueDays.value !== 'unset') {
-    if (!approveDue.value) {
-      ElMessage.warning('请选择应还时间或设为未指定')
-      return
-    }
-    const due = new Date(approveDue.value.replace(' ', 'T'))
-    if (Number.isNaN(due.getTime())) {
-      ElMessage.warning('请选择有效的应还时间')
-      return
-    }
-    dueDate = due.toISOString()
+  const resolved = resolveApproveDue()
+  if (!resolved.ok) {
+    ElMessage.warning(resolved.message)
+    return
   }
   approving.value = true
   try {
-    await api.patch(`/borrows/${order.id}/approve`, { due_date: dueDate })
+    await api.patch(`/borrows/${order.id}/approve`, { due_date: resolved.dueDate })
     ElMessage.success('审批通过，库存已扣减')
     approveId.value = null
     lockScope()
@@ -116,8 +116,29 @@ async function confirmApprove(order: OrderSummary) {
   }
 }
 
+async function confirmDueEdit(order: OrderSummary) {
+  if (savingDue.value) return
+  const resolved = resolveEditDue()
+  if (!resolved.ok) {
+    ElMessage.warning(resolved.message)
+    return
+  }
+  savingDue.value = true
+  try {
+    await api.patch(`/borrows/${order.id}/due-date`, { due_date: resolved.dueDate })
+    ElMessage.success('应还时间已更新')
+    dueEditorId.value = null
+    await loadOrders(true)
+  } catch (reason) {
+    ElMessage.error(errorMessage(reason))
+  } finally {
+    savingDue.value = false
+  }
+}
+
 function cancelBorrow(order: OrderSummary) {
   if (approveId.value === order.id) approveId.value = null
+  if (dueEditorId.value === order.id) dueEditorId.value = null
   void cancelOrder(order, {
     title: '取消订单',
     message: `确定取消订单 #${order.id}（${order.user_name}）吗？`,
@@ -136,6 +157,8 @@ function openDetail(order: OrderSummary) {
 const returnVisible = ref(false)
 const returnOrderId = ref<number | null>(null)
 function openReturn(order: OrderSummary) {
+  approveId.value = null
+  dueEditorId.value = null
   returnOrderId.value = order.id
   returnVisible.value = true
 }
@@ -195,8 +218,10 @@ onMounted(() => loadOrders())
               <el-button size="small" :loading="cancellingId === order.id" @click="cancelBorrow(order)">取消订单</el-button>
               <el-button size="small" type="primary" @click="toggleApprove(order)">{{ approveId === order.id ? '收起' : '通过' }}</el-button>
             </template>
-            <el-button v-else-if="order.status === 1 || order.status === 2" size="small" type="primary"
-              @click="openReturn(order)">登记归还</el-button>
+            <template v-else-if="order.status === 1 || order.status === 2">
+              <el-button size="small" type="primary" @click="openReturn(order)">登记归还</el-button>
+              <el-button size="small" @click="toggleDueEditor(order)">{{ dueEditorId === order.id ? '收起' : '改应还' }}</el-button>
+            </template>
             <el-button size="small" link type="primary" @click="openDetail(order)">详情</el-button>
           </template>
           <template #extra>
@@ -226,6 +251,26 @@ onMounted(() => loadOrders())
                 <div class="approve-buttons">
                   <el-button size="small" :disabled="approving" @click="closeApprove">取消</el-button>
                   <el-button size="small" type="primary" :loading="approving" @click="confirmApprove(order)">确认通过</el-button>
+                </div>
+              </div>
+            </div>
+            <div v-else-if="dueEditorId === order.id" class="approve-panel">
+              <div class="approve-row">
+                <span class="approve-label">应还时间</span>
+                <div class="quick-dues">
+                  <button v-for="days in QUICK_DUES" :key="days" type="button" class="quick-chip"
+                    :class="{ active: editQuickDue === days }" @click="pickEditQuickDue(days)">{{ days }} 天后</button>
+                  <button type="button" class="quick-chip" :class="{ active: editQuickDue === 'unset' }"
+                    @click="pickEditUnsetDue">未指定</button>
+                </div>
+              </div>
+              <div class="approve-row">
+                <el-date-picker v-model="editDue" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
+                  :disabled-date="disableInvalidDueDate" placeholder="选择应还时间" size="small" style="width: 210px" />
+                <span class="approve-hint">保存后立即生效并重算逾期</span>
+                <div class="approve-buttons">
+                  <el-button size="small" :disabled="savingDue" @click="closeDueEditor">取消</el-button>
+                  <el-button size="small" type="primary" :loading="savingDue" @click="confirmDueEdit(order)">保存</el-button>
                 </div>
               </div>
             </div>
