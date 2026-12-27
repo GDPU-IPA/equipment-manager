@@ -42,3 +42,37 @@ export function flattenCategoryTree<T extends CategoryNode>(categories: T[]): Ar
   }
   return result
 }
+
+export function categoryDescendantIds<T extends CategoryNode>(categories: T[], rootId: number): Set<number> {
+  const children = new Map<number, number[]>()
+  for (const cat of categories) {
+    if (cat.parent_id === 0) continue
+    const list = children.get(cat.parent_id) || []
+    list.push(cat.id)
+    children.set(cat.parent_id, list)
+  }
+  const found = new Set<number>([rootId])
+  const queue = [rootId]
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    for (const childId of children.get(current) || []) {
+      if (found.has(childId)) continue
+      found.add(childId)
+      queue.push(childId)
+    }
+  }
+  return found
+}
+
+export function categoryPath<T extends CategoryNode>(categories: T[], target: T): string {
+  const byId = new Map(categories.map(cat => [cat.id, cat]))
+  const names: string[] = []
+  const seen = new Set<number>()
+  let current: T | undefined = target
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id)
+    names.unshift(current.name)
+    current = current.parent_id === 0 ? undefined : byId.get(current.parent_id)
+  }
+  return names.join(' / ')
+}

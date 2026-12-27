@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Collection, Plus } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse } from '../api'
-import { flattenCategoryTree } from '../categories'
+import { categoryDescendantIds, categoryPath, flattenCategoryTree } from '../categories'
 
 interface Category {
   id: number
@@ -39,62 +39,21 @@ const formError = ref('')
 const form = ref<CategoryForm>({ name: '', parent_id: 0, sort_order: 0 })
 
 const rows = computed<Row[]>(() => {
-  const children = new Map<number, Category[]>()
-  const ids = new Set(categories.value.map(cat => cat.id))
+  const childCounts = new Map<number, number>()
   for (const cat of categories.value) {
-    const list = children.get(cat.parent_id) || []
-    list.push(cat)
-    children.set(cat.parent_id, list)
+    if (cat.parent_id !== 0) childCounts.set(cat.parent_id, (childCounts.get(cat.parent_id) || 0) + 1)
   }
-  for (const list of children.values()) list.sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
-
-  const result: Row[] = []
-  const seen = new Set<number>()
-  const visit = (cat: Category, depth: number) => {
-    if (seen.has(cat.id)) return
-    seen.add(cat.id)
-    const kids = children.get(cat.id) || []
-    result.push({ cat, depth, childCount: kids.length })
-    for (const child of kids) visit(child, depth + 1)
-  }
-  const roots = categories.value
-    .filter(cat => cat.parent_id === 0 || !ids.has(cat.parent_id))
-    .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
-  for (const root of roots) visit(root, 0)
-  for (const cat of categories.value) if (!seen.has(cat.id)) visit(cat, 0)
-  return result
+  return flattenCategoryTree(categories.value).map(({ category, depth }) => ({
+    cat: category,
+    depth,
+    childCount: childCounts.get(category.id) || 0,
+  }))
 })
 
-function collectDescendants(rootId: number) {
-  const found = new Set<number>([rootId])
-  let changed = true
-  while (changed) {
-    changed = false
-    for (const cat of categories.value) {
-      if (!found.has(cat.id) && found.has(cat.parent_id)) {
-        found.add(cat.id)
-        changed = true
-      }
-    }
-  }
-  return found
-}
-
-function categoryPath(cat: Category) {
-  const names: string[] = []
-  const seen = new Set<number>()
-  let current: Category | undefined = cat
-  while (current && !seen.has(current.id)) {
-    seen.add(current.id)
-    names.unshift(current.name)
-    const parentId: number = current.parent_id
-    current = parentId === 0 ? undefined : categories.value.find(item => item.id === parentId)
-  }
-  return names.join(' / ')
-}
-
 const parentOptions = computed(() => {
-  const excluded = editingId.value ? collectDescendants(editingId.value) : new Set<number>()
+  const excluded = editingId.value
+    ? categoryDescendantIds(categories.value, editingId.value)
+    : new Set<number>()
   const currentParentId = editingId.value
     ? categories.value.find(cat => cat.id === editingId.value)?.parent_id
     : undefined
@@ -107,7 +66,9 @@ const parentOptions = computed(() => {
     ...flattenCategoryTree(categories.value)
       .filter(row => row.category.status === 1 && !excluded.has(row.category.id))
       .map(row => ({ id: row.category.id, name: row.path })),
-    ...(disabledParent ? [{ id: disabledParent.id, name: `${categoryPath(disabledParent)}（已停用）` }] : []),
+    ...(disabledParent
+      ? [{ id: disabledParent.id, name: `${categoryPath(categories.value, disabledParent)}（已停用）` }]
+      : []),
   ]
 })
 
