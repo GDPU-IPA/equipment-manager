@@ -267,7 +267,7 @@ onMounted(() => {
       <section class="result-card">
         <span class="result-icon"><el-icon :size="34"><CircleCheckFilled /></el-icon></span>
         <h2>借用申请已提交</h2>
-        <p>等待管理员审批，通过后即可按应还时间领取并归还器材</p>
+        <p>等待管理员审批，通过后按约定时间领取并归还器材</p>
         <div class="result-summary">
           <div class="result-row">
             <span>订单编号</span>
@@ -389,7 +389,7 @@ onMounted(() => {
           <el-button type="primary" class="cart-submit" :loading="submitting" :disabled="!cart.length" @click="submitBorrow">
             提交借用申请{{ cartCount ? `（共 ${cartCount} 件）` : '' }}
           </el-button>
-          <p class="cart-tip">提交后由管理员审批，通过后按应还时间归还</p>
+          <p class="cart-tip">提交后由管理员审批，通过后按约定时间归还</p>
         </div>
       </aside>
     </div>

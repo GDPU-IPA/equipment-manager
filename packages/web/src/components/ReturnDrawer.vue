@@ -112,7 +112,7 @@ async function submitReturn() {
       <template v-if="detail">
         <div class="return-info">
           <span>借用人 <strong>{{ detail.user_info?.name || detail.user_info?.username }}</strong></span>
-          <span>应还 <strong>{{ detail.due_date ? formatShort(detail.due_date) : '-' }}</strong></span>
+          <span>应还 <strong>{{ detail.due_date ? formatShort(detail.due_date) : '未指定' }}</strong></span>
         </div>
         <div v-if="rows.length" class="return-lines">
           <div v-for="row in rows" :key="row.item_id" class="return-line">
