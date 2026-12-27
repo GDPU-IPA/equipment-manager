@@ -29,9 +29,9 @@ function validateSortOrder(sortOrder: unknown): string | null {
 }
 
 function validateIcon(icon: unknown): string | null {
-  return icon !== undefined && icon !== null && typeof icon !== 'string'
-    ? 'icon_must_be_a_string_or_null'
-    : null;
+  if (icon === undefined || icon === null) return null;
+  if (typeof icon !== 'string') return 'icon_must_be_a_string_or_null';
+  return icon.length > 255 ? 'icon_too_long' : null;
 }
 
 const categorySelect = {
