@@ -94,12 +94,13 @@ async function exportDetail() {
   exporting.value = true
   dialogError.value = ''
   try {
+    const scope = props.scopeChosen ? props.scope : 'all'
     const orders: OrderSummary[] = []
     let page = 1
     const pageSize = 50
     while (true) {
       const { data } = await api.get<ApiResponse<OrderListData>>('/borrows/orders', {
-        params: { page, pageSize, scope: props.scopeChosen ? props.scope : 'all' },
+        params: { page, pageSize, scope },
       })
       const result = data.data
       orders.push(...result.list)
@@ -129,7 +130,7 @@ async function exportDetail() {
 
 <template>
   <el-dialog v-model="open" title="导出借用明细" width="min(460px, 92vw)"
-    :close-on-click-modal="!exporting" :show-close="!exporting">
+    :close-on-click-modal="!exporting" :close-on-press-escape="!exporting" :show-close="!exporting">
     <div class="export-body">
       <p class="export-note">每行导出一件器材，包含订单、借用人、借用与归还数量；时间按订单提交时间筛选。</p>
       <div class="export-field">

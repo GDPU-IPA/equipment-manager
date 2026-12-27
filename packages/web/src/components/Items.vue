@@ -102,6 +102,9 @@ async function exportCsv() {
   if (exporting.value) return
   exporting.value = true
   try {
+    const filterName = keyword.value.trim()
+    const filterCategoryId = categoryId.value
+    const filterState = state.value
     const rows: Array<Array<unknown>> = []
     let exportPage = 1
     const exportPageSize = 100
@@ -110,9 +113,9 @@ async function exportCsv() {
         params: {
           page: exportPage,
           pageSize: exportPageSize,
-          name: keyword.value.trim() || undefined,
-          category_id: categoryId.value,
-          state: state.value || undefined,
+          name: filterName || undefined,
+          category_id: filterCategoryId,
+          state: filterState || undefined,
         },
       })
       rows.push(...data.data.list.map(item => [
