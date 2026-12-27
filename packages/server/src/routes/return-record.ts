@@ -1,13 +1,65 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
+import type { Prisma as PrismaTypes } from '../db.js';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
 import { BorrowOperationError, refreshOrderState, sendBorrowError } from './borrow-state.js';
-import { parseId } from './http.js';
+import { parseDateRange, parseId, parsePagination, profileName } from './http.js';
 import { lockBorrowOrder, lockItem } from '../locks.js';
 
 const router: Router = Router();
+
+// GET /api/return-records?page=1&pageSize=50&start=2026-12-01&end=2026-12-27
+router.get('/', requireAdmin, async (req: Request, res: Response) => {
+  const { page, pageSize } = parsePagination(req.query, 50, 100);
+  const range = parseDateRange(req.query);
+  if (!range.ok) {
+    res.status(400).json({ code: 400, msg: range.error, data: null });
+    return;
+  }
+  const where: PrismaTypes.ReturnRecordWhereInput = range.start || range.end
+    ? {
+        return_at: {
+          ...(range.start ? { gte: range.start } : {}),
+          ...(range.end ? { lte: range.end } : {}),
+        },
+      }
+    : {};
+  const [total, records] = await prisma.$transaction([
+    prisma.returnRecord.count({ where }),
+    prisma.returnRecord.findMany({
+      where,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      orderBy: [{ return_at: 'desc' }, { id: 'desc' }],
+      include: {
+        order: { select: { id: true, user: { select: { username: true, profile: true } } } },
+        item: { select: { name: true } },
+        admin: { select: { username: true, profile: true } },
+        voided_by: { select: { username: true } },
+      },
+    }),
+  ]);
+  const list = records.map((record) => ({
+    id: record.id,
+    order_id: record.order_id,
+    item_id: record.item_id,
+    item_name: record.item.name,
+    return_qty: record.return_qty,
+    item_condition: record.item_condition,
+    return_at: record.return_at,
+    admin_name: profileName(record.admin.profile) || record.admin.username,
+    remark: record.remark,
+    is_void: record.is_void,
+    void_reason: record.void_reason,
+    void_at: record.void_at,
+    void_by_name: record.voided_by?.username ?? null,
+    user_name: profileName(record.order.user.profile) || record.order.user.username,
+    username: record.order.user.username,
+  }));
+  res.json({ code: 200, msg: 'success', data: { list, page, pageSize, total } });
+});
 
 router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
   const id = parseId(req.params.id);

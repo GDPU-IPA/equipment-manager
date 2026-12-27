@@ -1,25 +1,5 @@
 import { conditionText, formatShort, orderStatusText, type OrderDetail, type OrderSummary } from './order'
 
-export interface DateRange {
-  start?: string
-  end?: string
-}
-
-export function inDateRange(value: string | null | undefined, range: DateRange) {
-  if (!value) return false
-  const time = new Date(value).getTime()
-  if (Number.isNaN(time)) return false
-  if (range.start) {
-    const start = new Date(`${range.start}T00:00:00`).getTime()
-    if (time < start) return false
-  }
-  if (range.end) {
-    const end = new Date(`${range.end}T23:59:59.999`).getTime()
-    if (time > end) return false
-  }
-  return true
-}
-
 function lineState(orderStatus: number, remaining: number) {
   if (orderStatus === 0 || orderStatus === 4) return '未借出'
   if (remaining > 0) return '未还完'
@@ -98,4 +78,45 @@ export function buildSingleOrderRows(detail: OrderDetail) {
       detail.remark || '',
     ]
   })
+}
+
+export interface ReturnRecordItem {
+  id: number
+  order_id: number
+  item_id: number
+  item_name: string
+  return_qty: number
+  item_condition: number
+  return_at: string
+  admin_name: string
+  remark: string | null
+  is_void: number
+  void_reason: string | null
+  void_at: string | null
+  void_by_name: string | null
+  user_name: string
+  username: string
+}
+
+export const RETURN_RECORD_HEADERS = [
+  '订单号', '借用人', '学号/工号', '器材名称', '归还数量', '器材状况', '归还时间',
+  '登记管理员', '备注', '流水状态', '作废原因', '作废人', '作废时间',
+]
+
+export function buildReturnRecordRows(records: ReturnRecordItem[]) {
+  return records.map(record => [
+    record.order_id,
+    record.user_name,
+    record.username,
+    record.item_name,
+    record.return_qty,
+    conditionText(record.item_condition),
+    formatShort(record.return_at),
+    record.admin_name,
+    record.remark || '',
+    record.is_void ? '已作废' : '有效',
+    record.is_void ? (record.void_reason || '') : '',
+    record.is_void ? (record.void_by_name || '') : '',
+    record.is_void ? formatShort(record.void_at) : '',
+  ])
 }
