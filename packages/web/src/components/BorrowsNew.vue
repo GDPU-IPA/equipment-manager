@@ -127,6 +127,10 @@ async function loadItems(silent = false) {
       },
     })
     if (req !== itemsReq) return
+    if (!data.data.list.length && data.data.total > 0 && page.value > 1) {
+      page.value = Math.ceil(data.data.total / PAGE_SIZE)
+      return loadItems(silent)
+    }
     items.value = data.data.list
     total.value = data.data.total
     syncCartAvailability(items.value)
