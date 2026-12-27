@@ -51,6 +51,7 @@ declare module 'vue' {
     ReturnDrawer: typeof import('./src/components/ReturnDrawer.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    SideNav: typeof import('./src/components/SideNav.vue')['default']
     Users: typeof import('./src/components/Users.vue')['default']
   }
   export interface GlobalDirectives {
