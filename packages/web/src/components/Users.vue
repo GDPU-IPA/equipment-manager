@@ -4,7 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { User as UserIcon } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { isStrongPassword, passwordRule } from '../password'
-import { currentUser } from '../session'
+import { applyCurrentUser, currentUser, updateSessionToken } from '../session'
 
 interface UserRecord {
   id: number
@@ -208,7 +208,7 @@ async function saveProfile() {
     ElMessage.success(`已修改 ${displayName(managing.value)} 的用户信息`)
     managing.value = data.data
     if (managing.value.id === currentUser.value?.id) {
-      currentUser.value = data.data
+      applyCurrentUser(data.data)
     }
     drawerVisible.value = false
     await loadUsers(true)
@@ -232,7 +232,13 @@ async function resetPassword() {
   }
   saving.value = true
   try {
-    await api.post(`/user/${managing.value.id}/password`, { new_pwd: newPassword.value })
+    const { data } = await api.post<ApiResponse<{ token?: string } | null>>(
+      `/user/${managing.value.id}/password`,
+      { new_pwd: newPassword.value },
+    )
+    if (managing.value.id === currentUser.value?.id && data.data?.token) {
+      updateSessionToken(data.data.token)
+    }
     newPassword.value = ''
     confirmation.value = ''
     ElMessage.success(`已重置 ${displayName(managing.value)} 的密码`)

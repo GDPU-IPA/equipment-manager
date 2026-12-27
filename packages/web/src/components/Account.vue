@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { api, errorMessage, type ApiResponse } from '../api'
-import { currentUser, type CurrentUser } from '../session'
+import { applyCurrentUser, currentUser, updateSessionToken, type CurrentUser } from '../session'
 import { isStrongPassword, passwordRule } from '../password'
 const account = ref({ username: '', name: '', email: '', phone: '' })
 const profileSaving = ref(false)
@@ -31,8 +31,7 @@ async function saveAccount() {
   profileSaving.value = true
   try {
     const { data } = await api.patch<ApiResponse<CurrentUser>>('/user/me', account.value)
-    currentUser.value = data.data
-    localStorage.setItem('username', data.data.username)
+    applyCurrentUser(data.data)
     profileSuccess.value = '账号信息保存成功'
   } catch (reason) { profileError.value = errorMessage(reason) }
   finally { profileSaving.value = false }
@@ -60,7 +59,11 @@ async function save() {
   }
   saving.value = true
   try {
-    await api.post('/user/me/password', { old_pwd: oldPassword.value, new_pwd: newPassword.value })
+    const { data } = await api.post<ApiResponse<{ token?: string }>>('/user/me/password', {
+      old_pwd: oldPassword.value,
+      new_pwd: newPassword.value,
+    })
+    if (data.data?.token) updateSessionToken(data.data.token)
     oldPassword.value = newPassword.value = confirmation.value = ''
     success.value = '密码修改成功'
   } catch (reason) { error.value = errorMessage(reason) }

@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { prisma } from '../db.js';
-import { verifyToken, type SessionClaims } from './token.js';
+import { fingerprintPassword, verifyToken, type SessionClaims } from './token.js';
 
 export interface AuthUser {
   id: number;
@@ -35,15 +35,21 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       status: true,
       created_at: true,
       updated_at: true,
+      password_hash: true,
     },
   });
   if (!user || user.status !== 1) {
     res.status(401).json({ code: 401, msg: 'user_not_active', data: null });
     return;
   }
+  if (claims.pwd !== fingerprintPassword(user.password_hash)) {
+    res.status(401).json({ code: 401, msg: 'session_expired', data: null });
+    return;
+  }
 
+  const { password_hash: _passwordHash, ...authUser } = user;
   (req as AuthenticatedRequest).user = { ...claims, role: user.role };
-  (req as AuthenticatedRequest).authUser = user;
+  (req as AuthenticatedRequest).authUser = authUser;
   (req as AuthenticatedRequest).authToken = token;
   next();
 }

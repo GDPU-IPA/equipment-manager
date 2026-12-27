@@ -6,6 +6,7 @@ import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
 import { hashPassword, isStrongPassword, passwordRule, verifyPassword } from '../auth/password.js';
+import { signToken } from '../auth/token.js';
 import { INT4_MAX, parseId, parsePagination } from './http.js';
 
 const router: Router = Router();
@@ -168,11 +169,16 @@ router.post('/me/password', async (req: Request, res: Response) => {
     return;
   }
 
+  const nextHash = await hashPassword(newPassword);
   await prisma.user.update({
     where: { id: userId },
-    data: { password_hash: await hashPassword(newPassword) },
+    data: { password_hash: nextHash },
   });
-  res.json({ code: 200, msg: 'success', data: null });
+  res.json({
+    code: 200,
+    msg: 'success',
+    data: { token: signToken(userId, user.role, nextHash) },
+  });
 });
 
 router.post('/:id/password', requireAdmin, async (req: Request, res: Response) => {
@@ -187,15 +193,18 @@ router.post('/:id/password', requireAdmin, async (req: Request, res: Response) =
     return;
   }
 
+  const nextHash = await hashPassword(newPassword);
   const result = await prisma.user.updateMany({
     where: { id },
-    data: { password_hash: await hashPassword(newPassword) },
+    data: { password_hash: nextHash },
   });
   if (result.count === 0) {
     res.status(404).json({ code: 404, msg: 'user_not_found', data: null });
     return;
   }
-  res.json({ code: 200, msg: 'success', data: null });
+  const self = (req as AuthenticatedRequest).user;
+  const data = id === Number(self.sub) ? { token: signToken(id, self.role, nextHash) } : null;
+  res.json({ code: 200, msg: 'success', data });
 });
 
 router.patch('/:id/role', requireAdmin, async (req: Request, res: Response) => {

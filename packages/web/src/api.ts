@@ -41,6 +41,7 @@ api.interceptors.response.use(response => {
 const ERROR_TEXT: Record<string, string> = {
   admin_required: '需要管理员权限',
   user_not_active: '账号已停用，请联系管理员',
+  session_expired: '登录状态已失效，请重新登录',
   username_already_exists: '该学号/工号已被注册',
   username_is_required_or_too_long: '学号/工号不能为空且不超过 50 个字符',
   name_is_required: '请填写姓名',
