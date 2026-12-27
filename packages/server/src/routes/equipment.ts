@@ -5,6 +5,7 @@ import type { Prisma } from '../db.js';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import { INT4_MAX, parseId, parsePagination } from './http.js';
+import { lockItem } from '../locks.js';
 
 const router: Router = Router();
 
@@ -281,34 +282,40 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
         }
     }
 
-    const activeLines = await prisma.borrowOrderItem.findMany({
-        where: { item_id: id, order: { status: { in: [1, 2] } } },
-        select: { borrow_qty: true, returned_qty: true },
-    });
-    const borrowed = activeLines.reduce((sum, line) => sum + (line.borrow_qty - line.returned_qty), 0);
-    if (total_stock !== undefined && total_stock < borrowed) {
-        res.status(400).json({
-            code: 400,
-            msg: 'total_stock_cannot_be_less_than_borrowed',
-            data: { borrowed },
-        });
-        return;
-    }
-    if (total_stock !== undefined) {
-        data.total_stock = total_stock;
-        data.available_stock = total_stock - borrowed;
-    }
     if (status !== undefined) {
         data.status = status;
     }
-    if (Object.keys(data).length === 0) {
+    if (Object.keys(data).length === 0 && total_stock === undefined) {
         res.status(400).json({ code: 400, msg: 'no_fields_to_update', data: null });
         return;
     }
 
     try {
-        const updated = await prisma.item.update({ where: { id }, data, select: itemBaseSelect });
-        res.json({ code: 200, msg: 'success', data: updated });
+        const result = await prisma.$transaction(async (tx) => {
+            await lockItem(tx, id);
+            const updateData: Prisma.ItemUpdateInput = { ...data };
+            if (total_stock !== undefined) {
+                const activeLines = await tx.borrowOrderItem.findMany({
+                    where: { item_id: id, order: { status: { in: [1, 2] } } },
+                    select: { borrow_qty: true, returned_qty: true },
+                });
+                const borrowed = activeLines.reduce((sum, line) => sum + (line.borrow_qty - line.returned_qty), 0);
+                if (total_stock < borrowed) return { borrowed };
+                updateData.total_stock = total_stock;
+                updateData.available_stock = total_stock - borrowed;
+            }
+            const updated = await tx.item.update({ where: { id }, data: updateData, select: itemBaseSelect });
+            return { updated };
+        });
+        if ('borrowed' in result) {
+            res.status(400).json({
+                code: 400,
+                msg: 'total_stock_cannot_be_less_than_borrowed',
+                data: { borrowed: result.borrowed },
+            });
+            return;
+        }
+        res.json({ code: 200, msg: 'success', data: result.updated });
     } catch (error) {
         if (error instanceof PrismaClient.PrismaClientKnownRequestError && error.code === 'P2025') {
             res.status(404).json({ code: 404, msg: 'equipment_not_found', data: null });
