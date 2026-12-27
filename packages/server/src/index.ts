@@ -80,7 +80,7 @@ app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
     return;
   }
   res.setHeader('Cache-Control', 'no-cache');
-  res.sendFile(path.join(webDist, 'index.html'));
+  res.sendFile(path.join(webDist, 'index.html'), { dotfiles: 'allow' });
 });
 
 app.use((error: Error & { status?: number; code?: string }, req: Request, res: Response, next: NextFunction) => {
