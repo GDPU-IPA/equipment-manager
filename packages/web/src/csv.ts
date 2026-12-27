@@ -1,6 +1,7 @@
 function csvCell(value: unknown) {
   if (value === null || value === undefined) return ''
-  const text = String(value)
+  let text = String(value)
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
@@ -17,7 +18,7 @@ export function downloadCsv(filename: string, headers: string[], rows: Array<Arr
   document.body.appendChild(link)
   link.click()
   link.remove()
-  URL.revokeObjectURL(url)
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export function dateStamp(value = new Date()) {
