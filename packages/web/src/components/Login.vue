@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, errorMessage, type ApiResponse } from '../api'
+import { clearSession } from '../session'
 import { isStrongPassword, passwordRule } from '../password'
 
 interface SessionData {
@@ -66,6 +67,7 @@ async function login() {
     if (data.code !== 200) throw new Error(data.msg || '登录失败')
     const session = data.data
     if (typeof session?.token !== 'string' || !session.token) throw new Error('登录响应缺少有效凭证')
+    clearSession()
     localStorage.setItem('token', session.token)
     localStorage.setItem('role', session.role)
     localStorage.setItem('username', username.value.trim())
