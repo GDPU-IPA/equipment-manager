@@ -3,31 +3,19 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Tickets } from '@element-plus/icons-vue'
-import { api, errorMessage, type ApiResponse } from '../api'
-import {
-  dueAfterDays,
-  disablePastDate,
-  QUICK_DUES,
-  type OrderCounts,
-  type OrderListData,
-  type OrderSummary,
-  type Scope,
-} from '../order'
+import { api, errorMessage } from '../api'
+import { dueAfterDays, disablePastDate, QUICK_DUES, type OrderSummary, type Scope } from '../order'
+import { useOrderList } from '../order-list'
 import OrderCard from './OrderCard.vue'
 import OrderDetailDrawer from './OrderDetailDrawer.vue'
 import OrderTabs from './OrderTabs.vue'
 import ReturnDrawer from './ReturnDrawer.vue'
 
 const router = useRouter()
-const scope = ref<Scope>('all')
-const scopeChosen = ref(false)
-const counts = ref<OrderCounts>({ all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0 })
-const orders = ref<OrderSummary[]>([])
-const page = ref(1)
-const pageSize = ref(10)
-const total = ref(0)
-const loading = ref(false)
-const error = ref('')
+const {
+  scope, counts, orders, page, pageSize, total, loading, error,
+  loadOrders, selectScope, lockScope, handleSizeChange,
+} = useOrderList()
 
 const EMPTY_TEXT: Record<Scope, string> = {
   all: '还没有成员提交借用申请',
@@ -37,68 +25,16 @@ const EMPTY_TEXT: Record<Scope, string> = {
   cancelled: '没有已取消的订单',
 }
 
-let ordersReq = 0
-async function loadOrders(silent = false, allowFallback = true) {
-  const req = ++ordersReq
-  if (!silent) loading.value = true
-  if (!silent) error.value = ''
-  try {
-    const { data } = await api.get<ApiResponse<OrderListData>>('/borrows/orders', {
-      params: {
-        page: page.value,
-        pageSize: pageSize.value,
-        scope: scopeChosen.value ? scope.value : undefined,
-      },
-    })
-    if (req !== ordersReq) return
-    const result = data.data
-    if (!result.list.length && result.total > 0 && page.value > 1) {
-      page.value = Math.ceil(result.total / pageSize.value)
-      return loadOrders(silent)
-    }
-    if (silent && allowFallback && scopeChosen.value && result.total === 0 && result.counts.all > 0) {
-      scopeChosen.value = false
-      page.value = 1
-      return loadOrders(silent, false)
-    }
-    orders.value = result.list
-    total.value = result.total
-    counts.value = result.counts
-    scope.value = result.scope
-  } catch (reason) {
-    if (req !== ordersReq) return
-    if (!silent) {
-      error.value = errorMessage(reason)
-      orders.value = []
-      total.value = 0
-    }
-  } finally {
-    if (req === ordersReq && !silent) loading.value = false
-  }
-}
-
-function selectScope(next: Scope) {
-  scopeChosen.value = true
-  scope.value = next
-  page.value = 1
-  approveId.value = null
-  loadOrders()
-}
-
-function lockScope() {
-  scopeChosen.value = true
-}
-
-function handleSizeChange() {
-  page.value = 1
-  loadOrders()
-}
-
 // 审批通过（行内展开）
 const approveId = ref<number | null>(null)
 const approveDue = ref('')
 const quickDueDays = ref<number | null>(7)
 const approving = ref(false)
+
+function changeScope(next: Scope) {
+  approveId.value = null
+  selectScope(next)
+}
 
 function toggleApprove(order: OrderSummary) {
   if (approveId.value === order.id) {
@@ -213,7 +149,7 @@ onMounted(() => loadOrders())
     </div>
 
     <el-card shadow="never">
-      <OrderTabs :scope="scope" :counts="counts" @select="selectScope" />
+      <OrderTabs :scope="scope" :counts="counts" @select="changeScope" />
 
       <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
 

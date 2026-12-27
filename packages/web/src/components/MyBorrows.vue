@@ -3,23 +3,18 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, ShoppingCart, Tickets } from '@element-plus/icons-vue'
-import { api, errorMessage, type ApiResponse } from '../api'
-import type { OrderCounts, OrderListData, OrderSummary, Scope } from '../order'
+import { api, errorMessage } from '../api'
+import type { OrderSummary, Scope } from '../order'
+import { useOrderList } from '../order-list'
 import OrderCard from './OrderCard.vue'
 import OrderDetailDrawer from './OrderDetailDrawer.vue'
 import OrderTabs from './OrderTabs.vue'
 
 const router = useRouter()
-
-const scope = ref<Scope>('all')
-const scopeChosen = ref(false)
-const counts = ref<OrderCounts>({ all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0 })
-const orders = ref<OrderSummary[]>([])
-const page = ref(1)
-const pageSize = ref(10)
-const total = ref(0)
-const loading = ref(false)
-const error = ref('')
+const {
+  scope, counts, orders, page, pageSize, total, loading, error,
+  loadOrders, selectScope, lockScope, handleSizeChange,
+} = useOrderList({ mine: true })
 
 const EMPTY_TEXT: Record<Scope, string> = {
   all: '还没有提交过借用申请',
@@ -27,63 +22,6 @@ const EMPTY_TEXT: Record<Scope, string> = {
   borrowed: '当前没有借出中的订单',
   returned: '还没有已结清的订单',
   cancelled: '没有已取消的申请',
-}
-
-let ordersReq = 0
-async function loadOrders(silent = false, allowFallback = true) {
-  const req = ++ordersReq
-  if (!silent) loading.value = true
-  if (!silent) error.value = ''
-  try {
-    const { data } = await api.get<ApiResponse<OrderListData>>('/borrows/orders', {
-      params: {
-        page: page.value,
-        pageSize: pageSize.value,
-        scope: scopeChosen.value ? scope.value : undefined,
-        mine: '1',
-      },
-    })
-    if (req !== ordersReq) return
-    const result = data.data
-    if (!result.list.length && result.total > 0 && page.value > 1) {
-      page.value = Math.ceil(result.total / pageSize.value)
-      return loadOrders(silent)
-    }
-    if (silent && allowFallback && scopeChosen.value && result.total === 0 && result.counts.all > 0) {
-      scopeChosen.value = false
-      page.value = 1
-      return loadOrders(silent, false)
-    }
-    orders.value = result.list
-    total.value = result.total
-    counts.value = result.counts
-    scope.value = result.scope
-  } catch (reason) {
-    if (req !== ordersReq) return
-    if (!silent) {
-      error.value = errorMessage(reason)
-      orders.value = []
-      total.value = 0
-    }
-  } finally {
-    if (req === ordersReq && !silent) loading.value = false
-  }
-}
-
-function selectScope(next: Scope) {
-  scopeChosen.value = true
-  scope.value = next
-  page.value = 1
-  loadOrders()
-}
-
-function lockScope() {
-  scopeChosen.value = true
-}
-
-function handleSizeChange() {
-  page.value = 1
-  loadOrders()
 }
 
 const cancellingId = ref<number | null>(null)
