@@ -57,11 +57,25 @@ function itemName(itemId: number) {
   return detail.value?.items.find(item => item.item_id === itemId)?.item_name || `#${itemId}`
 }
 
-function exportOrderDetail() {
-  if (!detail.value) return
-  const rows = buildSingleOrderRows(detail.value)
-  downloadCsv(`借用明细-订单${detail.value.id}-${dateStamp()}.csv`, SINGLE_ORDER_HEADERS, rows)
-  ElMessage.success('已导出该订单的借用明细')
+const exporting = ref(false)
+async function exportOrderDetail() {
+  if (!detail.value || exporting.value) return
+  exporting.value = true
+  try {
+    const { data } = await api.get<ApiResponse<OrderDetail>>(`/borrows/${detail.value.id}`)
+    detail.value = data.data
+    const rows = buildSingleOrderRows(data.data)
+    if (!rows.length) {
+      ElMessage.warning('该订单没有可导出的器材明细')
+      return
+    }
+    downloadCsv(`借用明细-订单${data.data.id}-${dateStamp()}.csv`, SINGLE_ORDER_HEADERS, rows)
+    ElMessage.success('已导出该订单的借用明细')
+  } catch (reason) {
+    ElMessage.error(errorMessage(reason))
+  } finally {
+    exporting.value = false
+  }
 }
 
 async function voidRecord(record: OrderDetail['return_records'][number]) {
@@ -88,7 +102,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
       <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
       <template v-if="detail">
         <div class="drawer-toolbar">
-          <el-button size="small" @click="exportOrderDetail">导出明细 CSV</el-button>
+          <el-button size="small" :loading="exporting" @click="exportOrderDetail">导出明细 CSV</el-button>
         </div>
         <div class="detail-grid">
           <div><span>借用人</span><strong>{{ detail.user_info?.name || detail.user_info?.username || '-' }}</strong></div>
