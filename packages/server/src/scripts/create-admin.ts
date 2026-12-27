@@ -20,7 +20,7 @@ async function main() {
 
   const passwordHash = await hashPassword(password);
   const user = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(20261011, 1)`;
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(20261011, 1)::text AS locked`;
 
     const existingAdmin = await tx.user.findFirst({
       where: { role: 'admin' },
