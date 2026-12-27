@@ -2,13 +2,20 @@
 
 基于 **Monorepo** 架构的现代全栈设备管理系统。前后端代码同仓管理，实现类型共享与契约驱动开发。
 
+## 功能概览
+
+- **账号与权限**：学号/工号注册、登录、修改资料与密码；管理员可启停账号、调整角色、重置密码。停用账号或修改密码后旧登录状态立即失效。
+- **器材管理**：分类支持父子层级与启停；器材支持名称、分类、描述、总库存与可用库存，可按名称、分类、库存状态筛选。
+- **借用流程**：成员选择器材提交申请，管理员审批并设置应还时间（审批通过立即扣减可用库存），归还时按完好、磨损、损坏登记（损坏核减总库存），支持部分归还、归还流水作废冲正、待审批申请取消。
+- **查询与跟进**：我的借用与借用审批分开展示；支持按全部、待审批、借出中、已逾期、已结清、已取消筛选；工作台展示待办与逾期提醒。
+- **导出**：管理员可导出当前筛选的器材清单与借用记录（CSV，UTF-8 带 BOM，可直接用 Excel 打开）。
+
 ## 技术栈
 
 ### 前端 (packages/web)
 - **核心框架**: Vue 3 (Composition API) + TypeScript
 - **构建工具**: Vite
 - **UI 组件库**: Element Plus (按需自动导入)
-- **状态管理**: Pinia
 - **路由**: Vue Router 4
 - **网络请求**: Axios
 
@@ -16,13 +23,13 @@
 - **运行环境**: Node.js + TypeScript
 - **Web 框架**: Express.js
 - **ORM 框架**: Prisma (类型安全)
-- **参数校验**: Zod (与前端共享)
-
-### 数据库与工程化
 - **数据库**: PostgreSQL
+- **参数校验**: 路由内统一校验与错误码（`packages/server/src/routes/http.ts`）
+
+### 工程化
 - **包管理**: pnpm (Workspace)
 - **构建编排**: Turborepo
-- **共享代码**: `@repo/shared` (类型、常量、校验规则)
+- **共享代码**: `@repo/shared` 目录已预留，当前未承载共享类型与校验
 
 ---
 
@@ -33,18 +40,33 @@ equipment-manager/
 ├── packages/
 │   ├── web/                # 前端 Vue3 项目
 │   ├── server/             # 后端 Node.js/Express 项目
-│   └── shared/             # 前后端共享代码 (DTO 类型、Zod 校验、枚举)
-├── .env.example            # 环境变量模板 (需复制为 .env)
+│   │   ├── .env.example    # 环境变量模板 (需复制为 .env)
+│   │   ├── prisma/         # Prisma 数据模型
+│   │   └── src/            # 后端源码
+│   └── shared/             # 预留共享代码目录
+├── documents/              # 接口文档、数据字典等说明
 ├── package.json            # 根配置 (全局脚本)
 ├── pnpm-workspace.yaml     # pnpm 工作区配置
 ├── turbo.json              # Turborepo 构建编排配置
 └── README.md
 ```
+
+## 环境变量
+
+后端环境变量位于 `packages/server/.env`，模板见 `packages/server/.env.example`：
+
+| 变量 | 说明 |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL 连接字符串，例如 `postgresql://用户名:密码@localhost:5432/数据库名?schema=public` |
+| `JWT_SECRET` | 登录令牌签名密钥，至少 32 字节；修改后所有已登录会话都会失效 |
+| `PORT` | 服务监听端口，默认 `3000` |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` / `ADMIN_NAME` | 仅在执行创建首个管理员命令时使用，创建完成后可从 `.env` 移除 |
+
 ## 快速开始
 
 ### 1. 环境准备
 请确保你的本地已安装以下软件：
-- **Node.js** >= 18.0.0
+- **Node.js** >= 20.0.0
 - **pnpm** >= 8.0.0 (安装命令: `npm install -g pnpm`)
 - **PostgreSQL** >= 14.0
 
@@ -56,29 +78,25 @@ pnpm install
 > **提示**：在 `server` 包中配置了 `postinstall` 钩子，因此在执行 `pnpm install` 时，会自动触发 `prisma generate` 生成数据库客户端代码，无需手动执行。
 
 ### 3. 配置环境变量
-进入后端子包目录，复制环境变量模板，并修改为你的本地数据库配置：
+进入后端子包目录，复制环境变量模板并修改为实际的数据库配置和一段足够长的随机密钥：
 ```bash
 cd packages/server
 cp .env.example .env
 ```
-打开 `.env` 文件，修改 `DATABASE_URL` 为你的本地 PostgreSQL 连接字符串，格式如下：
-```env
-DATABASE_URL="postgresql://用户名:密码@localhost:5432/数据库名?schema=public"
-```
 
 ### 4. 初始化数据库
-回到项目**根目录**，将 Prisma 的模型定义同步到你的 PostgreSQL 数据库中（创建数据表）：
+回到项目**根目录**，将 Prisma 的数据模型同步到 PostgreSQL 中（创建数据表）：
 ```bash
 cd ../..
 pnpm db:push
 ```
 
 ### 5. 创建首个管理员
-首次部署时，在后端工作区配置 `ADMIN_USERNAME`、`ADMIN_PASSWORD` 和 `ADMIN_NAME`，然后在项目根目录执行：
+首次部署时，在后端 `.env` 中配置 `ADMIN_USERNAME`、`ADMIN_PASSWORD` 和 `ADMIN_NAME`，然后在项目根目录执行：
 ```bash
 pnpm --filter server admin:create
 ```
-密码必须为 8-128 位，并包含大小写字母、数字和符号。创建命令只允许在数据库中尚无管理员账号时成功；已有管理员时应使用管理员密码重置流程，不要通过公开注册接口提升角色。创建完成后请从当前 shell 或部署密钥存储中移除这些临时环境变量。
+密码需为 8-16 位，并包含大小写字母、数字和符号。创建命令只允许在数据库中尚无管理员账号时成功；已有管理员时应通过人员管理页面的重置密码流程处理，不要通过公开注册接口提升角色。创建完成后请从 `.env` 中移除这些临时变量。
 
 ### 6. 启动开发环境
 在**根目录**一键同时启动前端和后端：
@@ -88,3 +106,46 @@ pnpm dev
 启动成功后，你将看到以下访问地址：
 - **前端页面**: [http://localhost:5173](http://localhost:5173)
 - **后端接口**: [http://localhost:3000](http://localhost:3000) (例如健康检查接口: `/api/health`)
+
+## 常用命令
+
+```bash
+pnpm dev                                 # 同时启动前后端开发环境
+pnpm build                               # 构建前端与后端
+pnpm --filter server start               # 启动构建后的后端（同时托管前端静态页面）
+pnpm --filter server exec tsc --noEmit   # 后端类型检查
+pnpm --filter web exec vue-tsc --noEmit  # 前端类型检查
+pnpm --filter server db:studio           # 打开 Prisma Studio 查看数据
+```
+
+## 部署与更新
+
+1. 构建：
+```bash
+pnpm install
+pnpm build
+```
+2. 启动后端（默认为 3000 端口，生产环境请用 systemd 或 pm2 之类的进程守护运行，并确保 `.env` 已配置 `DATABASE_URL` 与 `JWT_SECRET`）：
+```bash
+pnpm --filter server start
+```
+3. 更新已有部署（以 `develop` 分支为例）：
+```bash
+git fetch && git reset --hard origin/develop
+pnpm install && pnpm build
+# 重启后端进程
+```
+更新后访问 `/api/health`，确认返回的 `startedAt` 已变化，表示新进程生效。
+
+4. 数据库备份：建议每天用 `pg_dump` 备份一次并保留最近若干份，例如：
+```bash
+pg_dump "$DATABASE_URL" -Fc -f backup-$(date +%Y%m%d).dump
+```
+
+## 常见问题
+
+- **登录后很快提示重新登录**：检查 `.env` 中的 `JWT_SECRET` 是否被改动；改后旧令牌全部失效，重新登录即可。
+- **成员忘记密码**：管理员在「人员管理」中找到该成员，使用「重置密码」。
+- **器材无法启用**：先确认所属分类处于启用状态；停用分类前需要先停用或移走其下的器材与子分类。
+- **页面白屏或提示资源已更新**：前端发版后旧页面可能引用不存在的静态资源，刷新页面即可加载最新版本。
+- **接口说明**：完整接口和错误码见 `documents/api.md`。
