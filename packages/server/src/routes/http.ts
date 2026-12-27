@@ -20,6 +20,6 @@ export function parsePagination(
   return { page, pageSize };
 }
 
-export function sendError(res: Response, status: number, msg: string) {
-  res.status(status).json({ code: status, msg, data: null });
+export function sendError(res: Response, status: number, msg: string, data: unknown = null) {
+  res.status(status).json({ code: status, msg, data });
 }

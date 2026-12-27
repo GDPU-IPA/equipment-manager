@@ -5,9 +5,16 @@ import type { Prisma as PrismaTypes } from '../db.js';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
-import { INT4_MAX, parseId } from './http.js';
+import { INT4_MAX, parseId, sendError } from './http.js';
+import { lockCategory } from '../locks.js';
 
 const router: Router = express.Router();
+
+class CategoryStatusError extends Error {
+  constructor(readonly statusCode: number, message: string, readonly details: unknown = null) {
+    super(message);
+  }
+}
 
 const categorySelect = {
   id: true,
@@ -18,14 +25,18 @@ const categorySelect = {
   status: true,
 } satisfies PrismaTypes.ItemCategorySelect;
 
-async function validateParent(parentId: number, categoryId?: number): Promise<boolean> {
+async function validateParent(
+  parentId: number,
+  categoryId?: number,
+  client: PrismaTypes.TransactionClient | typeof prisma = prisma,
+): Promise<boolean> {
   if (parentId === 0) return true;
   const seen = new Set<number>();
   let currentId: number | null = parentId;
   while (currentId !== null) {
     if (currentId === categoryId || seen.has(currentId)) return false;
     seen.add(currentId);
-    const parent: { parent_id: number } | null = await prisma.itemCategory.findFirst({
+    const parent: { parent_id: number } | null = await client.itemCategory.findFirst({
       where: { id: currentId, status: 1 },
       select: { parent_id: true },
     });
@@ -116,41 +127,40 @@ router.patch('/:id/status', requireAdmin, async (req: Request, res: Response) =>
     res.status(400).json({ code: 400, msg: 'status_must_be_0_or_1', data: null });
     return;
   }
-  if (status === 1) {
-    const current = await prisma.itemCategory.findUnique({
-      where: { id },
-      select: { parent_id: true },
-    });
-    if (!current) {
-      res.status(404).json({ code: 404, msg: 'category_not_found', data: null });
-      return;
-    }
-    if (current.parent_id !== 0 && !(await validateParent(current.parent_id, id))) {
-      res.status(409).json({ code: 409, msg: 'parent_category_is_disabled', data: null });
-      return;
-    }
-  }
-  if (status === 0) {
-    const [activeItems, activeChildren] = await Promise.all([
-      prisma.item.count({ where: { category_id: id, status: 1 } }),
-      prisma.itemCategory.count({ where: { parent_id: id, status: 1 } }),
-    ]);
-    if (activeItems > 0 || activeChildren > 0) {
-      res.status(409).json({
-        code: 409,
-        msg: 'category_has_active_items_or_children',
-        data: { items: activeItems, children: activeChildren },
+  try {
+    await prisma.$transaction(async (tx) => {
+      await lockCategory(tx, id);
+      const current = await tx.itemCategory.findUnique({
+        where: { id },
+        select: { parent_id: true },
       });
+      if (!current) throw new CategoryStatusError(404, 'category_not_found');
+      if (status === 1 && current.parent_id !== 0 && !(await validateParent(current.parent_id, id, tx))) {
+        throw new CategoryStatusError(409, 'parent_category_is_disabled');
+      }
+      if (status === 0) {
+        const [activeItems, activeChildren] = await Promise.all([
+          tx.item.count({ where: { category_id: id, status: 1 } }),
+          tx.itemCategory.count({ where: { parent_id: id, status: 1 } }),
+        ]);
+        if (activeItems > 0 || activeChildren > 0) {
+          throw new CategoryStatusError(409, 'category_has_active_items_or_children', {
+            items: activeItems,
+            children: activeChildren,
+          });
+        }
+      }
+      const changed = await tx.itemCategory.updateMany({ where: { id }, data: { status } });
+      if (changed.count === 0) throw new CategoryStatusError(404, 'category_not_found');
+    });
+    res.json({ code: 200, msg: 'success', data: { id, status } });
+  } catch (error) {
+    if (error instanceof CategoryStatusError) {
+      sendError(res, error.statusCode, error.message, error.details);
       return;
     }
+    throw error;
   }
-
-  const result = await prisma.itemCategory.updateMany({ where: { id }, data: { status } });
-  if (result.count === 0) {
-    res.status(404).json({ code: 404, msg: 'category_not_found', data: null });
-    return;
-  }
-  res.json({ code: 200, msg: 'success', data: { id, status } });
 });
 
 router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {

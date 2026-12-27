@@ -11,7 +11,7 @@ import {
   sendBorrowError,
 } from './borrow-state.js';
 import { INT4_MAX, parseId, parsePagination } from './http.js';
-import { lockBorrowOrder } from '../locks.js';
+import { lockBorrowOrder, lockItems } from '../locks.js';
 
 const router: Router = express.Router();
 
@@ -329,19 +329,20 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
       if (!order) throw new BorrowOperationError(404, 404, 'borrow_not_found');
       if (order.status !== 0) throw new BorrowOperationError(409, 409, 'borrow_is_not_pending');
 
-      const itemIds = order.order_items.map((line) => line.item_id);
+      const orderedLines = [...order.order_items].sort((a, b) => a.item_id - b.item_id);
+      await lockItems(tx, orderedLines.map((line) => line.item_id));
       const items = await tx.item.findMany({
-        where: { id: { in: itemIds } },
+        where: { id: { in: orderedLines.map((line) => line.item_id) } },
         select: { id: true, status: true },
       });
       const itemsById = new Map(items.map((item) => [item.id, item]));
-      for (const line of order.order_items) {
+      for (const line of orderedLines) {
         if (itemsById.get(line.item_id)?.status !== 1) {
           throw new BorrowOperationError(409, 409, 'equipment_not_available');
         }
       }
 
-      for (const line of order.order_items) {
+      for (const line of orderedLines) {
         const stock = await tx.item.updateMany({
           where: { id: line.item_id, status: 1, available_stock: { gte: line.borrow_qty } },
           data: { available_stock: { decrement: line.borrow_qty } },
@@ -436,6 +437,7 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
       }
 
       const sortedReturns = [...returns].sort((a, b) => a.item_id - b.item_id);
+      await lockItems(tx, sortedReturns.map((entry) => entry.item_id));
       for (const entry of sortedReturns) {
         const line = order.order_items.find((item) => item.item_id === entry.item_id);
         if (!line) throw new BorrowOperationError(400, 400, 'equipment_is_not_in_borrow');

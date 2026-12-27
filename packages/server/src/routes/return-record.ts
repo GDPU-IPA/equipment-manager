@@ -5,7 +5,7 @@ import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
 import { BorrowOperationError, refreshOrderState, sendBorrowError } from './borrow-state.js';
 import { parseId } from './http.js';
-import { lockBorrowOrder } from '../locks.js';
+import { lockBorrowOrder, lockItem } from '../locks.js';
 
 const router: Router = Router();
 
@@ -39,6 +39,7 @@ router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
       if (!line || line.returned_qty < record.return_qty) {
         throw new BorrowOperationError(409, 409, 'return_record_cannot_be_reversed');
       }
+      await lockItem(tx, record.item_id);
 
       if (record.item_condition === 3) {
         await tx.item.update({
