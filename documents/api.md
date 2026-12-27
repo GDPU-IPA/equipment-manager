@@ -94,9 +94,9 @@
 
 | 功能 | 请求方法 | URL | 说明 |
 | :--- | :--- | :--- | :--- |
-| 获取分类列表 | GET | `/api/categories` | 返回所有启用的分类（通常按树形结构返回） |
+| 获取分类列表 | GET | `/api/categories` | 返回启用的分类；管理员传 `all=1` 时同时返回已停用分类（含 `status`） |
 | 添加分类 | POST | `/api/categories` | 新增分类（需管理员权限） |
-| 修改分类 | PATCH | `/api/categories/{id}` | 修改分类名称、排序、图标等 |
+| 修改分类 | PATCH | `/api/categories/{id}` | 修改分类名称、排序、图标、父分类等 |
 | 停用/启用分类 | PATCH | `/api/categories/{id}/status`| 修改分类状态（1-启用，0-禁用） |
 
 ### 添加/修改分类 (请求体示例)
@@ -107,7 +107,7 @@
 | sort_order | int | 否 | 排序权重，数值越小越靠前 | 10 |
 | icon | string | 否 | 分类图标（URL 或 class 名） | "icon-electronic" |
 
-`PATCH /api/categories/{id}/status` 请求体为 `{ "status": 0 }` 或 `{ "status": 1 }`。只有管理员可以新增、修改或启停分类；修改父分类时不能形成循环引用。
+`PATCH /api/categories/{id}/status` 请求体为 `{ "status": 0 }` 或 `{ "status": 1 }`。只有管理员可以新增、修改或启停分类；修改父分类时不能形成循环引用，父分类与启用器材要求处于启用状态。停用分类前要求该分类下没有启用的器材与启用的子分类（否则 409 `category_has_active_items_or_children`）；启用子分类前要求其父分类已启用（否则 409 `parent_category_is_disabled`）。
 
 ---
 
@@ -117,11 +117,16 @@
 
 | 功能 | 请求方法 | URL | 说明 |
 | :--- | :--- | :--- | :--- |
-| 获取器材列表 | GET | `/api/equipments` | 返回器材列表（支持分页、名称搜索、分类筛选） |
+| 获取器材列表 | GET | `/api/equipments` | 返回器材列表（支持分页、名称搜索、分类、状态及视图筛选） |
+| 器材状态统计 | GET | `/api/equipments/summary` | 按名称/分类范围返回 全部、可借、已借完、停用 数量 |
 | 添加器材 | POST | `/api/equipments` | 新增器材定义及初始库存 |
 | 器材详情 | GET | `/api/equipments/{id}` | 查看单个器材详情（含当前可用库存） |
-| 修改器材 | PATCH | `/api/equipments/{id}` | 修改器材名称、描述、库存等 |
+| 修改器材 | PATCH | `/api/equipments/{id}` | 修改器材名称、描述、库存、分类、状态等 |
 | 停用/启用器材 | PATCH | `/api/equipments/{id}/status`| 修改器材状态（1-正常，0-报废/停用） |
+
+`GET /api/equipments` 支持参数：`page`、`pageSize`、`name`（转义 `%`/`_`）、`category_id`、`status`（0/1）、`state`（`available` 可借 / `out` 已借完 / `disabled` 停用）；`category_id` 会包含该分类及其全部子分类，分类不存在时返回空列表。`GET /api/equipments/summary` 支持 `name`、`category_id`（同样包含子分类，分类不存在时各项统计为 0），返回 `{ total, available, out, disabled }`。
+
+`PATCH /api/equipments/{id}` 中 `available_stock` 忽略前端传值，由服务端按「总库存 − 活跃订单未归还数量」重算；`total_stock` 不能小于当前已借出未归还数量。启用器材（`status=1`）时要求所属分类已启用，否则返回 400 `category_is_disabled`。
 
 ### 添加/修改器材 (请求体示例)
 | 字段 | 类型 | 必填 | 说明 | 示例 |
@@ -143,12 +148,24 @@
 | 功能 | 请求方法 | URL | 说明 |
 | :--- | :--- | :--- | :--- |
 | 申请借用 | POST | `/api/borrows` | 用户提交借用申请（支持多器材） |
-| 获取借用列表 | GET | `/api/borrows` | 用户查自己的，管理员查所有的（支持状态筛选）|
+| 订单队列 | GET | `/api/borrows/orders` | 按订单分页返回；管理员默认查全部订单（含本人），`mine=1` 仅查自己的订单；含各状态数量 |
+| 获取借用明细 | GET | `/api/borrows` | 旧版按订单明细返回（用户查自己的，管理员查所有，支持状态筛选）|
 | 借用详情 | GET | `/api/borrows/{id}` | 查看订单详情、**各器材的归还进度明细**及归还流水 |
 | 审批借用 | PATCH | `/api/borrows/{id}/approve`| **管理员**审批通过，触发库存扣减与状态变更 |
-| 取消/驳回借用 | PATCH | `/api/borrows/{id}/cancel` | 用户取消待审批订单，或管理员驳回 |
+| 取消/驳回借用 | PATCH | `/api/borrows/{id}/cancel` | 用户撤回自己的待审批订单，或管理员取消待审批订单 |
 | 登记归还 | POST | `/api/borrows/{id}/return` | **管理员**登记归还（核心：支持部分归还） |
 | 作废归还记录 | POST | `/api/return-records/{id}/void`| **管理员**作废错误的归还流水（触发冲正机制） |
+
+### 0. 订单队列 (`GET /api/borrows/orders`)
+> 对应前端「我的借用」与「借用审批」两个页面：`mine=1` 仅返回当前用户自己的订单；管理员不带 `mine` 时返回全部订单（包含本人的申请，可在审批页直接审批和登记归还，前端会标注「我的申请」）。
+
+| 查询参数 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- |
+| page / pageSize | int | 否 | 分页，`pageSize` 上限 50 |
+| scope | string | 否 | `all` / `pending`(待审批) / `borrowed`(借出中，含部分归还) / `returned`(已结清) / `cancelled`(已取消)，非法值返回 400 `invalid_borrow_scope` |
+| mine | string | 否 | `1` 表示只看自己的订单；非管理员始终只看自己的 |
+
+响应 `data`：`{ list, page, pageSize, total, scope, counts }`。不传 `scope` 时 `scope` 自动选择：有待审批取 `pending`，否则有借出中取 `borrowed`，否则 `all`；`counts` 为 `{ all, pending, borrowed, returned, cancelled }`，按当前用户可见范围统计。
 
 ### 1. 申请借用 (`POST /api/borrows`)
 | 字段 | 类型 | 必填 | 说明 | 示例 |
@@ -163,11 +180,16 @@
   { "item_id": 105, "borrow_qty": 1 }
 ]
 ```
+`remark` 可选且不超过 255 字符；`items` 不能为空、`item_id` 不可重复且数量为正整数；器材需处于启用状态且可用库存充足（否则返回 400 `equipment_not_available` 或 409 `insufficient_available_stock`）。
 
 ### 2. 审批借用 (`PATCH /api/borrows/{id}/approve`)
 | 字段 | 类型 | 必填 | 说明 | 示例 |
 | :--- | :--- | :--- | :--- | :--- |
-| due_date | string | 是 | 预计应还时间 (ISO 8601 或 `yyyy-mm-dd hh:mm:ss`) | "2026-10-01 18:00:00" |
+| due_date | string | 是 | 预计应还时间（ISO 8601 或 `yyyy-mm-dd hh:mm:ss`），不能早于当天 | "2026-10-01T10:00:00.000Z" |
+
+* 管理员可以审批任意待审批订单（包括本人提交的申请）。
+* 订单内任一器材已停用/不存在时返回 409 `equipment_not_available`；库存不足返回 409 `insufficient_available_stock`；整个审批在事务内完成，失败不扣库存。
+* 应还时间早于服务器当天返回 400 `due_date_cannot_be_in_the_past`。
 
 ### 3. 借用详情 (`GET /api/borrows/{id}`)
 #### 响应字段 (data)
@@ -197,7 +219,7 @@
 *(注：明细 status: 1-未还完, 2-已还清, 3-损坏/遗失)*
 
 ### 4. 登记归还 (`POST /api/borrows/{id}/return`)
-> **业务说明**：支持一次归还多种器材，或只归还某几种器材的部分数量。后端将自动累加 `returned_qty`，恢复 `available_stock`，并重算订单及明细状态。归还状态为 `3`（损坏）时仍累加 `returned_qty` 并将明细置为损坏/遗失，不恢复 `available_stock`，同时核减 `total_stock`，订单按归还数量结清；赔偿由管理员线下处理，系统不建赔偿流程。
+> **业务说明**：支持一次归还多种器材，或只归还某几种器材的部分数量。后端将自动累加 `returned_qty`，恢复 `available_stock`，并重算订单及明细状态。归还状态为 `3`（损坏）时仍累加 `returned_qty` 并将明细置为损坏/遗失，不恢复 `available_stock`，同时核减 `total_stock`，订单按归还数量结清；赔偿由管理员线下处理，系统不建赔偿流程。管理员可在「借用审批」为任意借出中的订单（含本人申请）登记归还；「我的借用」只用于查看自己的申请进度与撤回待审批申请。
 
 | 字段 | 类型 | 必填 | 说明 | 示例 |
 | :--- | :--- | :--- | :--- | :--- |

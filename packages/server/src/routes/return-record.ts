@@ -3,14 +3,11 @@ import type { Request, Response } from 'express';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
-import { BorrowOperationError, lineStatus, orderStatus } from './borrow-state.js';
+import { BorrowOperationError, refreshOrderState, sendBorrowError } from './borrow-state.js';
+import { parseId } from './http.js';
+import { lockBorrowOrder, lockItem } from '../locks.js';
 
 const router: Router = Router();
-
-const parseId = (raw: unknown): number | null => {
-  const id = Number(raw);
-  return Number.isInteger(id) && id > 0 ? id : null;
-};
 
 router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
   const id = parseId(req.params.id);
@@ -26,16 +23,23 @@ router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      const target = await tx.returnRecord.findUnique({
+        where: { id },
+        select: { order_id: true },
+      });
+      if (!target) throw new BorrowOperationError(404, 'return_record_not_found');
+      await lockBorrowOrder(tx, target.order_id);
       const record = await tx.returnRecord.findUnique({ where: { id } });
-      if (!record) throw new BorrowOperationError(404, 404, 'return_record_not_found');
-      if (record.is_void !== 0) throw new BorrowOperationError(409, 409, 'return_record_already_void');
+      if (!record) throw new BorrowOperationError(404, 'return_record_not_found');
+      if (record.is_void !== 0) throw new BorrowOperationError(409, 'return_record_already_void');
 
       const line = await tx.borrowOrderItem.findFirst({
         where: { order_id: record.order_id, item_id: record.item_id },
       });
       if (!line || line.returned_qty < record.return_qty) {
-        throw new BorrowOperationError(409, 409, 'return_record_cannot_be_reversed');
+        throw new BorrowOperationError(409, 'return_record_cannot_be_reversed');
       }
+      await lockItem(tx, record.item_id);
 
       if (record.item_condition === 3) {
         await tx.item.update({
@@ -48,7 +52,7 @@ router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
           data: { available_stock: { decrement: record.return_qty } },
         });
         if (stock.count === 0) {
-          throw new BorrowOperationError(409, 409, 'returned_equipment_is_already_borrowed');
+          throw new BorrowOperationError(409, 'returned_equipment_is_already_borrowed');
         }
       }
 
@@ -61,30 +65,15 @@ router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
           void_reason: reason,
         },
       });
-      if (changedRecord.count === 0) throw new BorrowOperationError(409, 409, 'return_record_already_void');
+      if (changedRecord.count === 0) throw new BorrowOperationError(409, 'return_record_already_void');
 
       const changedLine = await tx.borrowOrderItem.updateMany({
         where: { id: line.id, returned_qty: { gte: record.return_qty } },
         data: { returned_qty: { decrement: record.return_qty } },
       });
-      if (changedLine.count === 0) throw new BorrowOperationError(409, 409, 'return_record_cannot_be_reversed');
+      if (changedLine.count === 0) throw new BorrowOperationError(409, 'return_record_cannot_be_reversed');
 
-      const lines = await tx.borrowOrderItem.findMany({ where: { order_id: record.order_id } });
-      const damagedReturns = await tx.returnRecord.findMany({
-        where: { order_id: record.order_id, is_void: 0, item_condition: 3 },
-        select: { item_id: true },
-      });
-      const damagedItemIds = new Set(damagedReturns.map((activeRecord) => activeRecord.item_id));
-      for (const item of lines) {
-        await tx.borrowOrderItem.update({
-          where: { id: item.id },
-          data: { status: lineStatus(item, damagedItemIds.has(item.item_id)) },
-        });
-      }
-      await tx.borrowOrder.update({
-        where: { id: record.order_id },
-        data: { status: orderStatus(lines) },
-      });
+      await refreshOrderState(tx, record.order_id);
 
       return tx.returnRecord.findUniqueOrThrow({
         where: { id },
@@ -93,10 +82,7 @@ router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
     });
     res.json({ code: 200, msg: 'success', data: result });
   } catch (error) {
-    if (error instanceof BorrowOperationError) {
-      res.status(error.statusCode).json({ code: error.responseCode, msg: error.message, data: null });
-      return;
-    }
+    if (sendBorrowError(res, error)) return;
     throw error;
   }
 });

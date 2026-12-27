@@ -6,6 +6,8 @@ import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
 import { hashPassword, isStrongPassword, passwordRule, verifyPassword } from '../auth/password.js';
+import { signToken } from '../auth/token.js';
+import { INT4_MAX, parseId, parsePagination } from './http.js';
 
 const router: Router = Router();
 
@@ -19,6 +21,8 @@ const userSelect = {
   updated_at: true,
 } satisfies PrismaTypes.UserSelect;
 
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function isProfile(value: unknown): value is Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const profile = value as Record<string, unknown>;
@@ -27,9 +31,16 @@ function isProfile(value: unknown): value is Record<string, string> {
     && Object.values(profile).every((field) => typeof field === 'string');
 }
 
-function parseId(value: unknown): number | null {
-  const id = Number(value);
-  return Number.isInteger(id) && id > 0 ? id : null;
+function validateProfile(profile: unknown): string | null {
+  if (!isProfile(profile)) return 'profile_with_name_is_required';
+  if ((profile.name ?? '').trim().length > 50
+    || Object.values(profile).some((field) => field.length > 255)) {
+    return 'profile_field_too_long';
+  }
+  if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {
+    return 'invalid_email';
+  }
+  return null;
 }
 
 export async function registerUser(req: Request, res: Response) {
@@ -44,10 +55,12 @@ export async function registerUser(req: Request, res: Response) {
     res.status(400).json({ code: 400, msg: passwordRule, data: null });
     return;
   }
-  if (!isProfile(profile)) {
-    res.status(400).json({ code: 400, msg: 'profile_with_name_is_required', data: null });
+  const profileError = validateProfile(profile);
+  if (profileError) {
+    res.status(400).json({ code: 400, msg: profileError, data: null });
     return;
   }
+  const profileFields = profile as Record<string, string>;
 
   try {
     const user = await prisma.user.create({
@@ -69,14 +82,8 @@ export async function registerUser(req: Request, res: Response) {
   }
 }
 
-router.get('/me', async (req: Request, res: Response) => {
-  const userId = Number((req as AuthenticatedRequest).user.sub);
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: userSelect });
-  if (!user || user.status !== 1) {
-    res.status(401).json({ code: 401, msg: 'user_not_active', data: null });
-    return;
-  }
-  res.json({ code: 200, msg: 'success', data: user });
+router.get('/me', (req: Request, res: Response) => {
+  res.json({ code: 200, msg: 'success', data: (req as AuthenticatedRequest).authUser });
 });
 
 router.patch('/me', async (req: Request, res: Response) => {
@@ -97,6 +104,10 @@ router.patch('/me', async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
     return;
   }
+  if (typeof email === 'string' && email.trim() && !emailPattern.test(email.trim())) {
+    res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
+    return;
+  }
   if (phone != null && (typeof phone !== 'string' || phone.length > 30)) {
     res.status(400).json({ code: 400, msg: 'invalid_phone', data: null });
     return;
@@ -113,6 +124,12 @@ router.patch('/me', async (req: Request, res: Response) => {
   const baseProfile = existing.profile && typeof existing.profile === 'object' && !Array.isArray(existing.profile)
     ? existing.profile as Record<string, unknown>
     : {};
+  const nextEmail = typeof email === 'string'
+    ? email.trim()
+    : (typeof baseProfile.email === 'string' ? baseProfile.email : '');
+  const nextPhone = typeof phone === 'string'
+    ? phone.trim()
+    : (typeof baseProfile.phone === 'string' ? baseProfile.phone : '');
 
   try {
     const user = await prisma.user.update({
@@ -122,8 +139,8 @@ router.patch('/me', async (req: Request, res: Response) => {
         profile: {
           ...baseProfile,
           name: normalizedName,
-          email: typeof email === 'string' ? email.trim() : '',
-          phone: typeof phone === 'string' ? phone.trim() : '',
+          email: nextEmail,
+          phone: nextPhone,
         } as Prisma.InputJsonValue,
       },
       select: userSelect,
@@ -156,11 +173,16 @@ router.post('/me/password', async (req: Request, res: Response) => {
     return;
   }
 
+  const nextHash = await hashPassword(newPassword);
   await prisma.user.update({
     where: { id: userId },
-    data: { password_hash: await hashPassword(newPassword) },
+    data: { password_hash: nextHash },
   });
-  res.json({ code: 200, msg: 'success', data: null });
+  res.json({
+    code: 200,
+    msg: 'success',
+    data: { token: signToken(userId, user.role, nextHash) },
+  });
 });
 
 router.post('/:id/password', requireAdmin, async (req: Request, res: Response) => {
@@ -175,15 +197,18 @@ router.post('/:id/password', requireAdmin, async (req: Request, res: Response) =
     return;
   }
 
+  const nextHash = await hashPassword(newPassword);
   const result = await prisma.user.updateMany({
     where: { id },
-    data: { password_hash: await hashPassword(newPassword) },
+    data: { password_hash: nextHash },
   });
   if (result.count === 0) {
     res.status(404).json({ code: 404, msg: 'user_not_found', data: null });
     return;
   }
-  res.json({ code: 200, msg: 'success', data: null });
+  const self = (req as AuthenticatedRequest).user;
+  const data = id === Number(self.sub) ? { token: signToken(id, self.role, nextHash) } : null;
+  res.json({ code: 200, msg: 'success', data });
 });
 
 router.patch('/:id/role', requireAdmin, async (req: Request, res: Response) => {
@@ -195,6 +220,10 @@ router.patch('/:id/role', requireAdmin, async (req: Request, res: Response) => {
   }
   if (role !== 'user' && role !== 'admin') {
     res.status(400).json({ code: 400, msg: 'invalid_role', data: null });
+    return;
+  }
+  if (id === Number((req as AuthenticatedRequest).user.sub) && role !== 'admin') {
+    res.status(400).json({ code: 400, msg: 'cannot_demote_yourself', data: null });
     return;
   }
 
@@ -238,9 +267,9 @@ router.patch('/:id/profile', requireAdmin, async (req: Request, res: Response) =
     res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
     return;
   }
-  if (!isProfile(profile) || (profile.name ?? '').trim().length > 50
-    || Object.values(profile).some((field) => field.length > 255)) {
-    res.status(400).json({ code: 400, msg: 'profile_with_name_is_required', data: null });
+  const profileError = validateProfile(profile);
+  if (profileError) {
+    res.status(400).json({ code: 400, msg: profileError, data: null });
     return;
   }
 
@@ -257,14 +286,22 @@ router.patch('/:id/profile', requireAdmin, async (req: Request, res: Response) =
 });
 
 router.get('/', requireAdmin, async (req: Request, res: Response) => {
-  const page = Math.max(Number(req.query.page) || 1, 1);
-  const pageSize = Math.min(Math.max(Number(req.query.pageSize) || 20, 1), 100);
+  const { page, pageSize } = parsePagination(req.query, 20, 100);
 
   const role = typeof req.query.role === 'string' ? req.query.role.trim() : '';
-  const status = Number(req.query.status);
+  if (role && role !== 'user' && role !== 'admin') {
+    res.status(400).json({ code: 400, msg: 'invalid_role', data: null });
+    return;
+  }
+  const rawStatus = req.query.status;
+  const status = rawStatus === undefined || rawStatus === '' ? undefined : Number(rawStatus);
+  if (status !== undefined && status !== 0 && status !== 1) {
+    res.status(400).json({ code: 400, msg: 'invalid_status', data: null });
+    return;
+  }
   const where: PrismaTypes.UserWhereInput = {
     ...(role ? { role } : {}),
-    ...(Number.isInteger(status) ? { status } : {}),
+    ...(status !== undefined ? { status } : {}),
   };
 
   const [total, list] = await prisma.$transaction([

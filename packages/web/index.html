@@ -1,13 +1,39 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/ipa2.svg" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>创新实践协会器材管理</title>
+    <style>
+      .app-loading {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        align-items: center;
+        justify-content: center;
+        color: #6b7280;
+        background: #f5f7fa;
+        font: 14px/1.5 system-ui, -apple-system, "Microsoft YaHei", sans-serif;
+      }
+      .app-loading::before {
+        content: "";
+        width: 28px;
+        height: 28px;
+        border: 3px solid #d7deea;
+        border-top-color: #142b5d;
+        border-radius: 50%;
+        animation: app-loading-spin 0.8s linear infinite;
+      }
+      @keyframes app-loading-spin {
+        to { transform: rotate(360deg); }
+      }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app"><div class="app-loading">正在加载…</div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

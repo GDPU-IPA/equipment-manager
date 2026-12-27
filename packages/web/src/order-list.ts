@@ -1,0 +1,108 @@
+import { ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { api, errorMessage, type ApiResponse } from './api'
+import type { OrderCounts, OrderListData, OrderSummary, Scope } from './order'
+
+const EMPTY_COUNTS: OrderCounts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0, overdue: 0 }
+
+export function useOrderList(options: { mine?: boolean } = {}) {
+  const scope = ref<Scope>('all')
+  const scopeChosen = ref(false)
+  const counts = ref<OrderCounts>({ ...EMPTY_COUNTS })
+  const orders = ref<OrderSummary[]>([])
+  const page = ref(1)
+  const pageSize = ref(10)
+  const total = ref(0)
+  const loading = ref(false)
+  const error = ref('')
+  let ordersReq = 0
+
+  async function loadOrders(silent = false, allowFallback = true) {
+    const req = ++ordersReq
+    if (!silent) loading.value = true
+    if (!silent) error.value = ''
+    try {
+      const { data } = await api.get<ApiResponse<OrderListData>>('/borrows/orders', {
+        params: {
+          page: page.value,
+          pageSize: pageSize.value,
+          scope: scopeChosen.value ? scope.value : undefined,
+          ...(options.mine ? { mine: '1' } : {}),
+        },
+      })
+      if (req !== ordersReq) return
+      const result = data.data
+      if (!result.list.length && result.total > 0 && page.value > 1) {
+        page.value = Math.ceil(result.total / pageSize.value)
+        return loadOrders(silent)
+      }
+      if (silent && allowFallback && scopeChosen.value && result.total === 0 && result.counts.all > 0) {
+        scopeChosen.value = false
+        page.value = 1
+        return loadOrders(silent, false)
+      }
+      orders.value = result.list
+      total.value = result.total
+      counts.value = result.counts
+      scope.value = result.scope
+    } catch (reason) {
+      if (req !== ordersReq) return
+      if (!silent) {
+        error.value = errorMessage(reason)
+        orders.value = []
+        total.value = 0
+      }
+    } finally {
+      if (req === ordersReq && !silent) loading.value = false
+    }
+  }
+
+  function selectScope(next: Scope) {
+    scopeChosen.value = true
+    scope.value = next
+    page.value = 1
+    void loadOrders()
+  }
+
+  function lockScope() {
+    scopeChosen.value = true
+  }
+
+  function handleSizeChange() {
+    page.value = 1
+    void loadOrders()
+  }
+
+  const cancellingId = ref<number | null>(null)
+  async function cancelOrder(
+    order: OrderSummary,
+    options: { title: string; message: string; confirmText: string; successText: string },
+  ) {
+    if (cancellingId.value) return
+    try {
+      await ElMessageBox.confirm(options.message, options.title, {
+        confirmButtonText: options.confirmText,
+        cancelButtonText: '再想想',
+        type: 'warning',
+      })
+    } catch {
+      return
+    }
+    cancellingId.value = order.id
+    try {
+      await api.patch(`/borrows/${order.id}/cancel`)
+      ElMessage.success(options.successText)
+      lockScope()
+      await loadOrders(true)
+    } catch (reason) {
+      ElMessage.error(errorMessage(reason))
+    } finally {
+      cancellingId.value = null
+    }
+  }
+
+  return {
+    scope, scopeChosen, counts, orders, page, pageSize, total, loading, error, cancellingId,
+    loadOrders, selectScope, lockScope, handleSizeChange, cancelOrder,
+  }
+}

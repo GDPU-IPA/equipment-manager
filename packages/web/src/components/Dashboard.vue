@@ -1,87 +1,384 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import {
+  Collection,
+  DocumentChecked,
+  Monitor,
+  Refresh,
+  Setting,
+  ShoppingCart,
+  Tickets,
+  User,
+} from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { currentUser } from '../session'
+import type { OrderCounts } from '../order'
 
+const EMPTY_COUNTS: OrderCounts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0, overdue: 0 }
+
+const router = useRouter()
 const equipmentTotal = ref(0)
-const borrowTotal = ref(0)
 const userTotal = ref(0)
 const categoryTotal = ref(0)
+const ownCounts = ref<OrderCounts>({ ...EMPTY_COUNTS })
+const approvalCounts = ref<OrderCounts>({ ...EMPTY_COUNTS })
 const loading = ref(false)
 const error = ref('')
 
-async function loadSummary() {
-  loading.value = true
+const isAdmin = computed(() => currentUser.value?.role === 'admin')
+const visibleCounts = computed(() => isAdmin.value ? approvalCounts.value : ownCounts.value)
+const pendingApprovals = computed(() => visibleCounts.value.pending)
+const ownPending = computed(() => ownCounts.value.pending)
+
+const stats = computed(() => {
+  const hint = pendingApprovals.value > 0
+    ? `待审批 ${pendingApprovals.value}`
+    : visibleCounts.value.overdue > 0
+      ? `已逾期 ${visibleCounts.value.overdue}`
+      : visibleCounts.value.borrowed > 0 ? `借出中 ${visibleCounts.value.borrowed}` : ''
+  const list = [
+    { key: 'equipment', label: '器材数量', value: equipmentTotal.value, icon: Monitor, hint: '' },
+    { key: 'orders', label: '借用订单', value: visibleCounts.value.all, icon: Tickets, hint },
+  ]
+  if (isAdmin.value) list.push({ key: 'users', label: '用户数量', value: userTotal.value, icon: User, hint: '' })
+  list.push({ key: 'category', label: '启用分类', value: categoryTotal.value, icon: Collection, hint: '' })
+  return list
+})
+
+const banner = computed(() => {
+  if (pendingApprovals.value > 0) {
+    return isAdmin.value
+      ? {
+        title: `有 ${pendingApprovals.value} 条借用申请等待审批`,
+        sub: '审批通过后立即扣减可用库存',
+        action: '去处理',
+        to: '/borrows',
+      }
+      : {
+        title: `你有 ${pendingApprovals.value} 条借用申请等待审批`,
+        sub: '管理员通过后即可领取器材',
+        action: '查看进度',
+        to: '/my-borrows',
+      }
+  }
+  if (visibleCounts.value.overdue > 0) {
+    return isAdmin.value
+      ? {
+        title: `有 ${visibleCounts.value.overdue} 条借用已逾期未还`,
+        sub: '可在借用审批页「已逾期」中查看并跟进归还',
+        action: '去查看',
+        to: '/borrows',
+      }
+      : {
+        title: `你有 ${visibleCounts.value.overdue} 条借用已逾期`,
+        sub: '请尽快归还器材，或联系管理员处理',
+        action: '去查看',
+        to: '/my-borrows',
+      }
+  }
+  return null
+})
+
+const quickLinks = computed(() => {
+  const links = [
+    { path: '/borrows/new', label: '借用器材', desc: '挑选器材加入清单后提交申请', icon: ShoppingCart, badge: '' },
+    {
+      path: '/my-borrows',
+      label: '我的借用',
+      desc: '查看自己提交的申请进度与应还时间',
+      icon: Tickets,
+      badge: ownPending.value > 0 ? `待审批 ${ownPending.value}` : '',
+    },
+    ...(isAdmin.value ? [
+      {
+        path: '/borrows',
+        label: '借用审批',
+        desc: '审批借用申请、登记归还并查看历史',
+        icon: DocumentChecked,
+        badge: pendingApprovals.value > 0 ? `待审批 ${pendingApprovals.value}` : '',
+      },
+      { path: '/item', label: '器材管理', desc: '调整库存、启用或停用器材', icon: Monitor, badge: '' },
+      { path: '/categories', label: '器材分类', desc: '维护分类层级与启停', icon: Collection, badge: '' },
+      { path: '/users', label: '人员管理', desc: '成员资料、启停与角色调整', icon: User, badge: '' },
+    ] : []),
+    { path: '/account', label: '账号信息', desc: '修改个人资料与登录密码', icon: Setting, badge: '' },
+  ]
+  return links
+})
+
+async function loadSummary(silent = false) {
+  if (!silent) loading.value = true
   error.value = ''
   try {
-    const [equipments, borrows, categories] = await Promise.all([
+    const users = isAdmin.value
+      ? api.get<ApiResponse<PageData<unknown>>>('/user', { params: { pageSize: 1 } })
+      : null
+    const approvals = isAdmin.value
+      ? api.get<ApiResponse<{ counts: OrderCounts }>>('/borrows/orders', { params: { page: 1, pageSize: 1 } })
+      : null
+    const [equipments, ownOrders, categories, approvalResult, userResult] = await Promise.all([
       api.get<ApiResponse<PageData<unknown>>>('/equipments', { params: { pageSize: 1 } }),
-      api.get<ApiResponse<PageData<unknown>>>('/borrows', { params: { pageSize: 1 } }),
+      api.get<ApiResponse<{ counts: OrderCounts }>>('/borrows/orders', { params: { mine: 1, page: 1, pageSize: 1 } }),
       api.get<ApiResponse<unknown[]>>('/categories'),
+      approvals,
+      users,
     ])
     equipmentTotal.value = equipments.data.data.total
-    borrowTotal.value = borrows.data.data.total
+    ownCounts.value = ownOrders.data.data.counts
+    approvalCounts.value = approvalResult ? approvalResult.data.data.counts : { ...EMPTY_COUNTS }
     categoryTotal.value = categories.data.data.length
-    if (currentUser.value?.role === 'admin') {
-      const users = await api.get<ApiResponse<PageData<unknown>>>('/user', { params: { pageSize: 1 } })
-      userTotal.value = users.data.data.total
-    } else {
-      userTotal.value = 0
-    }
-  } catch (reason) { error.value = errorMessage(reason) }
-  finally { loading.value = false }
+    userTotal.value = userResult ? userResult.data.data.total : 0
+  } catch (reason) {
+    if (!silent) error.value = errorMessage(reason)
+    else ElMessage.error(errorMessage(reason))
+  } finally {
+    if (!silent) loading.value = false
+  }
 }
 
-onMounted(loadSummary)
+onMounted(() => loadSummary())
 </script>
 
 <template>
-  <div v-loading="loading">
-    <div class="card-header message">
-      <h2 style="margin-left: 10px;">工作台</h2><el-button :loading="loading" @click="loadSummary">刷新统计</el-button>
+  <div class="page">
+    <div class="page-head">
+      <div>
+        <h1>工作台</h1>
+        <p>{{ isAdmin ? '查看器材与借用概况，快速进入常用管理功能' : '查看可借器材与你的借用进度' }}</p>
+      </div>
+      <el-button :loading="loading" @click="loadSummary()">
+        <el-icon><Refresh /></el-icon>
+        <span>刷新数据</span>
+      </el-button>
     </div>
+
     <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
-    <el-row :gutter="20">
-      <el-col :xs="24" :sm="12" :lg="6"><el-card shadow="hover" class="statistic-card"><el-statistic title="器材数量"
-            :value="equipmentTotal" /></el-card></el-col>
-      <el-col :xs="24" :sm="12" :lg="6"><el-card shadow="hover" class="statistic-card"><el-statistic title="借用明细"
-            :value="borrowTotal" /></el-card></el-col>
-      <el-col v-if="currentUser?.role === 'admin'" :xs="24" :sm="12" :lg="6"><el-card shadow="hover" class="statistic-card"><el-statistic
-            title="用户数量" :value="userTotal" /></el-card></el-col>
-      <el-col :xs="24" :sm="12" :lg="6"><el-card shadow="hover" class="statistic-card"><el-statistic title="启用分类"
-            :value="categoryTotal" /></el-card></el-col>
-    </el-row>
-    <el-card shadow="never"><template #header><strong>快捷入口</strong></template>
-      <el-space wrap>
-        <el-button @click="$router.push('/item')" v-if="currentUser?.role === 'admin'">查看器材</el-button>
-        <el-button @click="$router.push('/borrows')">借用记录</el-button>
-        <el-button @click="$router.push('/categories')">查看分类</el-button>
-        <el-button @click="$router.push('/account')">账号信息</el-button>
-        <el-button @click="$router.push('/announcement')" v-if="currentUser?.role === 'admin'">发布公告</el-button>
 
-      </el-space>
-    </el-card>
-    <h2 style="margin-left: 11px;">公告</h2>
-    <el-card shadow="never" style="margin-top: 2vh;">
-      测试
+    <div v-if="banner" class="todo-banner">
+      <div class="todo-text">
+        <strong>{{ banner.title }}</strong>
+        <span>{{ banner.sub }}</span>
+      </div>
+      <el-button type="primary" @click="router.push(banner.to)">{{ banner.action }}</el-button>
+    </div>
 
+    <div class="stat-grid" :class="{ 'cols-3': stats.length === 3 }">
+      <div v-for="stat in stats" :key="stat.key" class="stat-card">
+        <div class="stat-icon"><el-icon :size="20"><component :is="stat.icon" /></el-icon></div>
+        <div class="stat-info">
+          <span>{{ stat.label }}</span>
+          <strong>{{ stat.value }}</strong>
+          <em v-if="stat.hint">{{ stat.hint }}</em>
+        </div>
+      </div>
+    </div>
 
-
+    <el-card shadow="never">
+      <template #header><strong>快捷入口</strong></template>
+      <div class="quick-grid">
+        <button v-for="link in quickLinks" :key="link.path" type="button" class="quick-tile" @click="router.push(link.path)">
+          <span class="quick-icon"><el-icon :size="19"><component :is="link.icon" /></el-icon></span>
+          <span class="quick-text">
+            <strong>{{ link.label }}<em v-if="link.badge">{{ link.badge }}</em></strong>
+            <span>{{ link.desc }}</span>
+          </span>
+        </button>
+      </div>
     </el-card>
   </div>
 </template>
 
 <style scoped>
-.message {
+.todo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid #dbe6fb;
+  border-radius: 14px;
+  background: #f2f7ff;
+}
+
+.todo-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.todo-text strong {
+  font-size: 14px;
+  color: #142b5d;
+}
+
+.todo-text span {
+  font-size: 12px;
+  color: #667085;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
   margin-bottom: 16px;
 }
 
-.el-col {
-  margin-bottom: 20px;
+.stat-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.el-card {
-  border-radius: 11px !important;
+.stat-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--app-border);
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
 }
 
+.stat-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #eaf0fb;
+  color: #142b5d;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.stat-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.stat-info span {
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.stat-info strong {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #101828;
+}
+
+.stat-info em {
+  font-style: normal;
+  font-size: 11px;
+  color: #b54708;
+}
+
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.quick-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: #ffffff;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.quick-tile:hover {
+  border-color: #b9c7e4;
+  background: #f8faff;
+}
+
+.quick-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #f2f5fa;
+  color: #142b5d;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.quick-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.quick-text strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #1f2937;
+}
+
+.quick-text strong em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fff4e5;
+  color: #b54708;
+}
+
+.quick-text span {
+  font-size: 12px;
+  color: var(--app-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1100px) {
+  .stat-grid,
+  .stat-grid.cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .stat-grid {
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .stat-card {
+    padding: 12px;
+    gap: 9px;
+  }
+
+  .stat-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+
+  .stat-info strong {
+    font-size: 21px;
+  }
+
+  .quick-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

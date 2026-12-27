@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, errorMessage } from '../api'
-import { Search } from '@element-plus/icons-vue'
-
-const router = useRouter()
+import { ElMessage } from 'element-plus'
+import { Search, ShoppingCart, CircleCheckFilled } from '@element-plus/icons-vue'
+import { api, errorMessage, type ApiResponse, type PageData } from '../api'
+import { currentUser } from '../session'
+import { flattenCategoryTree } from '../categories'
 
 interface Equipment {
   id: number
@@ -13,232 +14,906 @@ interface Equipment {
   total_stock: number
   available_stock: number
   status: number
-  category: { name: string } | null
+  category?: { name: string } | null
 }
-
-const rows = ref<Equipment[]>([])
-const loading = ref(false)
-const error = ref('')
 
 interface Category {
   id: number
-  name: string
   parent_id: number
+  name: string
+  sort_order: number
 }
 
-const keyword = ref('')
+interface CartLine {
+  item_id: number
+  name: string
+  available_stock: number
+  borrow_qty: number
+}
+
+interface SubmittedResult {
+  id: number
+  items: CartLine[]
+  count: number
+  remark: string
+}
+
+const router = useRouter()
+const PAGE_SIZE = 12
+const isAdmin = computed(() => currentUser.value?.role === 'admin')
+
+const items = ref<Equipment[]>([])
 const categories = ref<Category[]>([])
+const keyword = ref('')
 const categoryId = ref<number>()
+const page = ref(1)
+const total = ref(0)
+const loading = ref(false)
+const error = ref('')
+
+const cart = ref<CartLine[]>([])
+const remark = ref('')
+const submitting = ref(false)
+const submitError = ref('')
+const cartOpen = ref(false)
+const submitted = ref<SubmittedResult | null>(null)
+
+const hasFilter = computed(() => Boolean(keyword.value.trim() || categoryId.value !== undefined))
+const categoryRows = computed(() => flattenCategoryTree(categories.value))
+const cartCount = computed(() => cart.value.reduce((sum, line) => sum + line.borrow_qty, 0))
+
+function qtyOf(itemId: number) {
+  return cart.value.find(line => line.item_id === itemId)?.borrow_qty || 0
+}
 
 async function loadCategories() {
   try {
-    const res = await api.get('/categories')
-    categories.value = res.data.data
-  } catch (e) {
-    error.value = errorMessage(e)
+    const { data } = await api.get<ApiResponse<Category[]>>('/categories')
+    categories.value = data.data
+  } catch (reason) { error.value = errorMessage(reason) }
+}
+
+let itemsReq = 0
+
+function syncCartAvailability(list: Equipment[]) {
+  if (!cart.value.length) return
+  const byId = new Map(list.map(item => [item.id, item]))
+  for (const line of [...cart.value]) {
+    const current = byId.get(line.item_id)
+    if (!current) continue
+    line.available_stock = current.available_stock
+    if (line.available_stock <= 0) {
+      cart.value = cart.value.filter(entry => entry.item_id !== line.item_id)
+    } else if (line.borrow_qty > line.available_stock) {
+      line.borrow_qty = line.available_stock
+    }
   }
 }
 
-function search() {
-  page.value = 1
-  loadAll()
+async function refreshCartAvailability() {
+  if (!cart.value.length) return
+  const results = await Promise.all(cart.value.map(async line => {
+    try {
+      const { data } = await api.get<ApiResponse<Equipment>>(`/equipments/${line.item_id}`)
+      return { itemId: line.item_id, item: data.data }
+    } catch {
+      return { itemId: line.item_id, item: null }
+    }
+  }))
+  for (const { itemId, item } of results) {
+    const line = cart.value.find(entry => entry.item_id === itemId)
+    if (!line) continue
+    if (!item || item.status !== 1 || item.available_stock <= 0) {
+      cart.value = cart.value.filter(entry => entry.item_id !== itemId)
+      continue
+    }
+    line.available_stock = item.available_stock
+    if (line.borrow_qty > item.available_stock) line.borrow_qty = item.available_stock
+  }
 }
 
-const page = ref(1)
-const pageSize = ref(10)
-const total = ref(0)
-
-async function loadAll() {
-  loading.value = true
-  error.value = ''
+async function loadItems(silent = false) {
+  const req = ++itemsReq
+  if (!silent) loading.value = true
+  if (!silent) error.value = ''
   try {
-    const res = await api.get('/equipments', {
+    const { data } = await api.get<ApiResponse<PageData<Equipment>>>('/equipments', {
       params: {
         page: page.value,
-        pageSize: pageSize.value,
+        pageSize: PAGE_SIZE,
         name: keyword.value.trim() || undefined,
-        category_id: categoryId.value || undefined
-      }
+        category_id: categoryId.value,
+        state: 'available',
+      },
     })
-    rows.value = res.data.data.list
-    total.value = res.data.data.total
-  } catch (e) {
-    error.value = errorMessage(e)
-    rows.value = []
+    if (req !== itemsReq) return
+    if (!data.data.list.length && data.data.total > 0 && page.value > 1) {
+      page.value = Math.ceil(data.data.total / PAGE_SIZE)
+      return loadItems(silent)
+    }
+    items.value = data.data.list
+    total.value = data.data.total
+    syncCartAvailability(items.value)
+  } catch (reason) {
+    if (req !== itemsReq) return
+    if (!silent) {
+      error.value = errorMessage(reason)
+      items.value = []
+      total.value = 0
+    }
   } finally {
-    loading.value = false
+    if (req === itemsReq && !silent) loading.value = false
   }
 }
 
-function canBorrow(row: Equipment) {
-  return row.status === 1 && row.available_stock > 0
-}
+let searchTimer: number | undefined
+watch(keyword, () => {
+  window.clearTimeout(searchTimer)
+  searchTimer = window.setTimeout(() => {
+    page.value = 1
+    loadItems()
+  }, 280)
+})
+onUnmounted(() => window.clearTimeout(searchTimer))
 
-function rowClass(data: { row: Equipment}) {
-  return data.row.status === 1 ? '' : 'row-disabled'
-}
-
-function changeSize() {
+function selectCategory(id?: number) {
+  categoryId.value = id
   page.value = 1
-  loadAll()
+  loadItems()
 }
 
-const dialogVisible = ref(false)
-const currentId = ref(0)
-const currentName = ref('')
-const maxStock = ref(1)
-const qty = ref(1)
-const remark = ref('')
-const submitting = ref(false)
-const dialogError = ref('')
-
-const ERROR_TEXT: Record<string, string> = {
-  equipment_not_available: '该器材已停用或不存在',
-  insufficient_available_stock: '可用库存不足',
-  items_must_contain_unique_positive_quantities: '数量不合法'
+function addToCart(item: Equipment) {
+  submitError.value = ''
+  const line = cart.value.find(entry => entry.item_id === item.id)
+  if (line) {
+    if (line.borrow_qty >= item.available_stock) {
+      ElMessage.warning(`「${item.name}」当前最多可借 ${item.available_stock} 件`)
+      return
+    }
+    line.borrow_qty += 1
+    line.available_stock = item.available_stock
+    return
+  }
+  cart.value.push({ item_id: item.id, name: item.name, available_stock: item.available_stock, borrow_qty: 1 })
 }
 
-function friendly(e: unknown) {
-  const raw = errorMessage(e)
-  return ERROR_TEXT[raw] || raw
+function decreaseCart(itemId: number) {
+  const line = cart.value.find(entry => entry.item_id === itemId)
+  if (!line) return
+  submitError.value = ''
+  if (line.borrow_qty <= 1) cart.value = cart.value.filter(entry => entry.item_id !== itemId)
+  else line.borrow_qty -= 1
 }
 
-function pick(row: Equipment) {
-  currentId.value = row.id
-  currentName.value = row.name
-  maxStock.value = row.available_stock
-  qty.value = 1
+function increaseCart(itemId: number) {
+  const line = cart.value.find(entry => entry.item_id === itemId)
+  if (!line) return
+  submitError.value = ''
+  if (line.borrow_qty >= line.available_stock) {
+    ElMessage.warning(`「${line.name}」当前最多可借 ${line.available_stock} 件`)
+    return
+  }
+  line.borrow_qty += 1
+}
+
+function removeLine(itemId: number) {
+  submitError.value = ''
+  cart.value = cart.value.filter(entry => entry.item_id !== itemId)
+}
+
+function clearCart() {
+  cart.value = []
   remark.value = ''
-  dialogError.value = ''
-  dialogVisible.value = true
+  submitError.value = ''
+  cartOpen.value = false
 }
 
 async function submitBorrow() {
   if (submitting.value) return
-  dialogError.value = ''
-  if (!Number.isInteger(qty.value)) {
-  dialogError.value = '借用数量必须是整数'
-  return
-  }
-  if (!Number.isInteger(qty.value) || qty.value < 1) {
-    dialogError.value = '数量至少为1'
+  submitError.value = ''
+  if (cart.value.length === 0) {
+    ElMessage.warning('请先选择要借用的器材')
     return
   }
+  const snapshot = cart.value.map(line => ({ ...line }))
+  const count = cartCount.value
+  const note = remark.value.trim()
   submitting.value = true
   try {
-    await api.post('/borrows', {
-      items: [{ item_id: currentId.value, borrow_qty: qty.value }],
-      remark: remark.value.trim() || undefined
+    const { data } = await api.post<ApiResponse<{ id?: number }>>('/borrows', {
+      items: snapshot.map(line => ({ item_id: line.item_id, borrow_qty: line.borrow_qty })),
+      remark: note || undefined,
     })
-    dialogVisible.value = false
-    router.push('/borrows')
-  } catch (e) {
-    dialogError.value = friendly(e)
+    submitted.value = { id: Number(data.data?.id) || 0, items: snapshot, count, remark: note }
+    cart.value = []
+    remark.value = ''
+    cartOpen.value = false
+    ElMessage.success(`借用申请已提交（共 ${count} 件），等待管理员审批`)
+  } catch (reason) {
+    submitError.value = errorMessage(reason)
+    await refreshCartAvailability()
+    await loadItems(true)
   } finally {
     submitting.value = false
   }
 }
 
-loadCategories()
-loadAll()
+function continueBorrow() {
+  submitted.value = null
+  loadItems()
+}
 
+function viewMyBorrows() {
+  router.push('/my-borrows')
+}
+
+onMounted(() => {
+  loadCategories()
+  loadItems()
+})
 </script>
 
 <template>
-  <el-card shadow="never">
-    <template #header><strong>器材借用</strong></template>
-    <el-form inline>
-      <el-form-item><el-input :prefix-icon="Search" clearable placeholder="名称关键词" style="width: 200px" v-model="keyword"
-          @keyup.enter="search" @clear="search" /></el-form-item>
-      <el-form-item label="种类">
-        <el-select clearable placeholder="全部" style="width: 160px" @change="search" v-model="categoryId">
-          <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
-        </el-select>
-      </el-form-item>
-      <el-form-item>
-        <el-button type="primary" :icon="Search" @click="search">查询</el-button>
-      </el-form-item>
-    </el-form>
-    <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
-    <el-table stripe empty-text="暂无器材数据" :data="rows" v-loading="loading" max-height="calc(100vh - 240px)" :row-class-name="rowClass">
-      <el-table-column prop="id" label="编号" width="100px" align="center" />
-      <el-table-column prop="name" label="名称" width="180px" align="center" />
-      <el-table-column label="分类" width="100px" align="center">
-        <template #default="scope">
-          {{ scope.row.category ? scope.row.category.name : '-' }}
-        </template>
-      </el-table-column>
-      <el-table-column prop="description" label="描述" min-width="100px" show-overflow-tooltip>
-        <template #default="scope">
-          {{ scope.row.description ? scope.row.description : '无' }}
-        </template>
-      </el-table-column>
-      <el-table-column prop="total_stock" label="总库存" width="100px" align="center" />
-      <el-table-column prop="available_stock" label="可用库存" width="100px" align="center">
-        <template #default="scope">
-          <span :class="{ 'stock-zero': scope.row.available_stock === 0 }">
-            {{ scope.row.available_stock }}
-          </span>
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="90px" align="center">
-        <template #default="scope">
-          <el-tag v-if="scope.row.status === 1" type="success">正常</el-tag>
-          <el-tag v-else type="info">停用</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="借用" width="100px" fixed="right" align="center">
-        <template #default="scope">
-          <el-button size="small" type="primary" :disabled="!canBorrow(scope.row)"
-            @click="pick(scope.row)">借用</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-    <el-pagination layout="total,sizes,prev,pager,next" v-model:current-page="page" v-model:page-size="pageSize"
-      :page-sizes="[10, 20, 50]" :total="total" @current-change="loadAll" @size-change="changeSize" class="pager"/>
-  </el-card>
-  <el-dialog v-model="dialogVisible" title="借用器材" width="min(420px, 90vw)" :close-on-click-modal="!submitting"
-    :show-close="!submitting">
-    <el-descriptions :column="1" border size="small">
-      <el-descriptions-item label="器材">{{ currentName }}</el-descriptions-item>
-      <el-descriptions-item label="可用库存">{{ maxStock }}</el-descriptions-item>
-    </el-descriptions>
-    <el-alert v-if="dialogError" :title="dialogError" type="error" show-icon class="message" style="margin-top: 12px" />
-    <el-form label-position="top" style="margin-top: 12px;">
-      <el-form-item label="借用数量" required>
-        <el-input-number v-model="qty" :min="1" :max="maxStock" :precision="0" :step-strictly="true"/>
-      </el-form-item>
-      <el-form-item label="备注">
-        <el-input v-model="remark" type="textarea" :rows="2" maxlength="255" show-word-limit placeholder="选填" />
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button :disabled="submitting" @click="dialogVisible = false">取消</el-button>
-      <el-button type="primary" :loading="submitting" @click="submitBorrow">确认借用</el-button>
+  <div class="page borrow-page">
+    <div class="page-head">
+      <div>
+        <h1>器材借用</h1>
+        <p>把需要的器材加入清单，一次提交，等管理员审批后领取</p>
+      </div>
+      <el-button @click="router.push('/my-borrows')">我的借用</el-button>
+    </div>
+
+    <template v-if="submitted">
+      <section class="result-card">
+        <span class="result-icon"><el-icon :size="34"><CircleCheckFilled /></el-icon></span>
+        <h2>借用申请已提交</h2>
+        <p>等待管理员审批，通过后即可按应还时间领取并归还器材</p>
+        <div class="result-summary">
+          <div class="result-row">
+            <span>订单编号</span>
+            <strong>#{{ submitted.id }}</strong>
+          </div>
+          <div class="result-row">
+            <span>借用数量</span>
+            <strong>{{ submitted.items.length }} 种 · 共 {{ submitted.count }} 件</strong>
+          </div>
+          <div v-for="line in submitted.items" :key="line.item_id" class="result-item">
+            <span>{{ line.name }}</span>
+            <strong>×{{ line.borrow_qty }}</strong>
+          </div>
+          <div v-if="submitted.remark" class="result-row result-note">
+            <span>备注</span>
+            <strong>{{ submitted.remark }}</strong>
+          </div>
+        </div>
+        <div class="result-actions">
+          <el-button @click="continueBorrow">继续借用</el-button>
+          <el-button type="primary" @click="viewMyBorrows">{{ isAdmin ? '查看我的借用' : '查看借用进度' }}</el-button>
+        </div>
+      </section>
     </template>
-  </el-dialog>
+
+    <template v-else>
+    <div class="borrow-layout">
+      <el-card shadow="never" class="browse-card">
+        <div class="filter-panel">
+          <el-input v-model="keyword" clearable placeholder="搜索器材名称" class="filter-search">
+            <template #prefix><el-icon><Search /></el-icon></template>
+          </el-input>
+          <div class="chips" role="group" aria-label="分类筛选">
+            <button type="button" class="chip" :class="{ active: categoryId === undefined }" @click="selectCategory(undefined)">全部分类</button>
+            <button v-for="row in categoryRows" :key="row.category.id" type="button" class="chip"
+              :class="{ active: categoryId === row.category.id }" @click="selectCategory(row.category.id)">{{
+                row.depth > 0 ? row.path : row.category.name }}</button>
+          </div>
+        </div>
+
+        <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
+
+        <div v-if="loading && !items.length" class="skeleton-wrap">
+          <el-skeleton :rows="5" animated />
+        </div>
+        <template v-else>
+          <div v-if="!items.length" class="empty-state">
+            <el-icon :size="32"><ShoppingCart /></el-icon>
+            <p>{{ hasFilter ? '没有符合条件的可借器材' : '暂时没有可借用的器材' }}</p>
+          </div>
+          <div v-else v-loading="loading" class="equipment-grid">
+            <div v-for="item in items" :key="item.id" class="equipment-card" :class="{ picked: qtyOf(item.id) > 0 }">
+              <div class="equip-top">
+                <strong class="equip-name">{{ item.name }}</strong>
+                <span class="equip-cat">{{ item.category?.name || '未分类' }}</span>
+              </div>
+              <p class="equip-desc">{{ item.description || '暂无描述' }}</p>
+              <div class="equip-foot">
+                <span class="equip-stock">可借 <strong>{{ item.available_stock }}</strong> / {{ item.total_stock }}</span>
+                <div v-if="qtyOf(item.id) === 0" class="equip-add">
+                  <el-button size="small" type="primary" plain @click="addToCart(item)">加入清单</el-button>
+                </div>
+                <div v-else class="cart-stepper">
+                  <button type="button" class="step-btn" aria-label="减少数量" @click="decreaseCart(item.id)">−</button>
+                  <strong>{{ qtyOf(item.id) }}</strong>
+                  <button type="button" class="step-btn" aria-label="增加数量"
+                    :disabled="qtyOf(item.id) >= item.available_stock" @click="addToCart(item)">+</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="table-footer">
+            <el-pagination v-model:current-page="page" :page-size="PAGE_SIZE" :total="total"
+              layout="total, prev, pager, next" background size="small"
+              @current-change="() => loadItems()" />
+          </div>
+        </template>
+      </el-card>
+
+      <div v-if="cartOpen" class="cart-mask" @click="cartOpen = false"></div>
+      <aside class="cart-panel" :class="{ open: cartOpen }">
+        <div class="cart-head">
+          <div class="cart-title">
+            <strong>借用清单</strong>
+            <span v-if="cart.length">{{ cart.length }} 种 · 共 {{ cartCount }} 件</span>
+            <span v-else>还没有选择器材</span>
+          </div>
+          <div class="cart-head-actions">
+            <el-button v-if="cart.length" link type="danger" size="small" @click="clearCart">清空</el-button>
+            <button type="button" class="cart-close" aria-label="收起清单" @click="cartOpen = false">×</button>
+          </div>
+        </div>
+
+        <div class="cart-body">
+          <div v-if="!cart.length" class="cart-empty">
+            <el-icon :size="30"><ShoppingCart /></el-icon>
+            <p>在左侧挑选器材，点「加入清单」</p>
+          </div>
+          <div v-for="line in cart" :key="line.item_id" class="cart-line">
+            <div class="cart-line-info">
+              <strong>{{ line.name }}</strong>
+              <span>可借 {{ line.available_stock }} 件</span>
+            </div>
+            <div class="cart-stepper">
+              <button type="button" class="step-btn" aria-label="减少数量" @click="decreaseCart(line.item_id)">−</button>
+              <strong>{{ line.borrow_qty }}</strong>
+              <button type="button" class="step-btn" aria-label="增加数量"
+                :disabled="line.borrow_qty >= line.available_stock" @click="increaseCart(line.item_id)">+</button>
+            </div>
+            <button type="button" class="cart-remove" aria-label="移除" @click="removeLine(line.item_id)">×</button>
+          </div>
+        </div>
+
+        <div class="cart-foot">
+          <el-alert v-if="submitError" :title="submitError" type="error" show-icon :closable="false" class="message" />
+          <el-input v-model="remark" type="textarea" :rows="2" maxlength="255" show-word-limit
+            placeholder="备注（选填），如用途、预计归还时间" class="cart-remark" />
+          <el-button type="primary" class="cart-submit" :loading="submitting" :disabled="!cart.length" @click="submitBorrow">
+            提交借用申请{{ cartCount ? `（共 ${cartCount} 件）` : '' }}
+          </el-button>
+          <p class="cart-tip">提交后由管理员审批，通过后按应还时间归还</p>
+        </div>
+      </aside>
+    </div>
+
+    <div v-if="cartCount > 0" class="mobile-cart-bar">
+      <div class="bar-info">
+        <strong>已选 {{ cartCount }} 件</strong>
+        <span>{{ cart.length }} 种器材</span>
+      </div>
+      <el-button type="primary" @click="cartOpen = true">查看借用清单</el-button>
+    </div>
+    </template>
+  </div>
 </template>
 
 <style scoped>
-.stock-zero {
-  color: var(--el-color-danger);
+.borrow-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+
+.browse-card :deep(.el-card__body) {
+  padding: 18px;
+}
+
+.skeleton-wrap {
+  padding: 8px 0;
+}
+
+.empty-state {
+  padding: 44px 0;
+  text-align: center;
+  color: var(--app-muted);
+  line-height: 1.6;
+}
+
+.empty-state .el-icon {
+  color: #c0c8d6;
+}
+
+.empty-state p {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.equipment-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  min-height: 60px;
+}
+
+.equipment-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: #ffffff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.equipment-card:hover {
+  border-color: #cfd8e8;
+  box-shadow: 0 2px 10px rgba(20, 43, 93, 0.05);
+}
+
+.equipment-card.picked {
+  border-color: #b9c7e4;
+  background: #fbfcff;
+}
+
+.equip-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.equip-name {
+  font-size: 15px;
   font-weight: 600;
+  line-height: 1.4;
+  color: #1f2937;
 }
 
-.pager {
-  margin-top: 12px;
+.equip-cat {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f4f6fa;
+  color: #667085;
+  font-size: 12px;
+  line-height: 20px;
 }
 
-:deep(.el-table__body .el-table__cell) {
-  padding: 14px 0;
+.equip-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--app-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-:deep(.el-table__body tr.row-disabled > td.el-table__cell) {
-  color: var(--el-text-color-placeholder);
-  background-color: var(--el-fill-color-lighter);
+.equip-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
 }
 
-:deep(.el-table-body tr.row-disabled:hover > td.el-table__cell) {
-  background-color: var(--el-fill-color-light);
+.equip-stock {
+  font-size: 12px;
+  color: var(--app-muted);
+  white-space: nowrap;
+}
+
+.equip-stock strong {
+  font-size: 15px;
+  color: #142b5d;
+}
+
+.cart-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cart-stepper strong {
+  min-width: 20px;
+  text-align: center;
+  font-size: 14px;
+  color: #142b5d;
+}
+
+.step-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #344054;
+  font-size: 16px;
+  line-height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.step-btn:hover:not(:disabled) {
+  background: #eaf0fb;
+  border-color: #b4c0d8;
+  color: #142b5d;
+}
+
+.step-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.cart-panel {
+  position: sticky;
+  top: 24px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 48px);
+  border: 1px solid var(--app-border);
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  overflow: hidden;
+}
+
+.cart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #eef1f6;
+}
+
+.cart-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cart-title strong {
+  font-size: 15px;
+  color: #101828;
+}
+
+.cart-title span {
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.cart-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cart-close {
+  display: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: #f4f6fa;
+  color: #475467;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cart-body {
+  flex: 1;
+  min-height: 80px;
+  overflow-y: auto;
+  padding: 6px 16px;
+}
+
+.cart-empty {
+  padding: 28px 0;
+  text-align: center;
+  color: var(--app-muted);
+  font-size: 13px;
+}
+
+.cart-empty .el-icon {
+  color: #c0c8d6;
+}
+
+.cart-empty p {
+  margin: 6px 0 0;
+}
+
+.cart-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f3f8;
+}
+
+.cart-line:last-child {
+  border-bottom: 0;
+}
+
+.cart-line-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cart-line-info strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2937;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cart-line-info span {
+  font-size: 11px;
+  color: var(--app-muted);
+}
+
+.cart-remove {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #98a2b3;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cart-remove:hover {
+  background: #fdecec;
+  color: #d92d20;
+}
+
+.cart-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid #eef1f6;
+  background: #fbfcfe;
+}
+
+.cart-remark :deep(.el-textarea__inner) {
+  font-size: 13px;
+}
+
+.cart-submit {
+  width: 100%;
+}
+
+.cart-tip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--app-muted);
+  text-align: center;
+}
+
+.cart-mask {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 1990;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.mobile-cart-bar {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1995;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  background: #ffffff;
+  border-top: 1px solid var(--app-border);
+  box-shadow: 0 -4px 16px rgba(16, 24, 40, 0.08);
+}
+
+.bar-info {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+
+.bar-info strong {
+  font-size: 14px;
+  color: #142b5d;
+}
+
+.bar-info span {
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.result-card {
+  max-width: 520px;
+  margin: 12px auto 0;
+  padding: 32px 28px;
+  border: 1px solid var(--app-border);
+  border-radius: 16px;
+  background: #ffffff;
+  text-align: center;
+  box-shadow: 0 6px 24px rgba(20, 43, 93, 0.06);
+}
+
+.result-icon {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 14px;
+  border-radius: 50%;
+  background: #e8f7ee;
+  color: #12b76a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.result-card h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: #101828;
+}
+
+.result-card > p {
+  margin: 6px 0 20px;
+  font-size: 13px;
+  color: var(--app-muted);
+}
+
+.result-summary {
+  margin-bottom: 20px;
+  padding: 6px 14px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: #fbfcfe;
+  text-align: left;
+}
+
+.result-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f3f8;
+  font-size: 13px;
+}
+
+.result-row span {
+  flex-shrink: 0;
+  color: var(--app-muted);
+}
+
+.result-row strong {
+  color: #1f2937;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.result-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0 9px 12px;
+  border-bottom: 1px solid #f0f3f8;
+  font-size: 13px;
+  color: #344054;
+}
+
+.result-item strong {
+  color: #142b5d;
+}
+
+.result-summary > :last-child {
+  border-bottom: 0;
+}
+
+.result-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.result-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+@media (max-width: 768px) {
+  .result-card {
+    margin-top: 4px;
+    padding: 26px 18px;
+  }
+
+  .result-actions :deep(.el-button) {
+    flex: 1 1 140px;
+  }
+}
+
+@media (max-width: 768px) {
+  .borrow-layout {
+    display: block;
+  }
+
+  .borrow-page {
+    padding-bottom: 76px;
+  }
+
+  .browse-card :deep(.el-card__body) {
+    padding: 14px;
+  }
+
+  .equipment-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .cart-panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    z-index: 1998;
+    max-height: 82vh;
+    border-radius: 18px 18px 0 0;
+    border-bottom: 0;
+    transform: translateY(105%);
+    transition: transform 0.22s ease;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .cart-panel.open {
+    transform: translateY(0);
+  }
+
+  .cart-body {
+    max-height: 34vh;
+  }
+
+  .cart-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .cart-mask {
+    display: block;
+  }
+
+  .mobile-cart-bar {
+    display: flex;
+  }
 }
 </style>

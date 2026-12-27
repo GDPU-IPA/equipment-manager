@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, errorMessage, type ApiResponse } from '../api'
+import { clearSession } from '../session'
 import { isStrongPassword, passwordRule } from '../password'
 
 interface SessionData {
@@ -66,6 +67,7 @@ async function login() {
     if (data.code !== 200) throw new Error(data.msg || '登录失败')
     const session = data.data
     if (typeof session?.token !== 'string' || !session.token) throw new Error('登录响应缺少有效凭证')
+    clearSession()
     localStorage.setItem('token', session.token)
     localStorage.setItem('role', session.role)
     localStorage.setItem('username', username.value.trim())
@@ -79,113 +81,176 @@ async function login() {
 </script>
 
 <template>
-  <main class="login-page" style="background-color: #FFFFFF;">
-    <div
-      style="background-color:#FFFFFF ;display: flex;align-items: center;justify-content: center;justify-items: center;text-align: center;">
-      <div style="display: block;justify-items: center;margin-right: 14vw;margin-left: 11vw;">
-        <div style="margin-bottom: 3vh;" id="logo"><img src="/ipa.png" alt="" style="height: 23vh;"></div>
-        <div class="slogan">
-          <h2 style="font-family:Georgia, 'Times New Roman', Times, serif;">广东药科大学</h2>
+  <main class="login-page">
+    <div class="login-shell">
+      <div class="login-brand">
+        <img src="/ipa.png" alt="创新实践协会标志" class="login-logo" width="72" height="72" />
+        <div class="login-brand-text">
+          <strong>创新实践协会器材管理</strong>
+          <span>广东药科大学 · 创新实践协会</span>
         </div>
-        <div style="margin-bottom: 7vh;" class="slogan">
-          <h2 style="font-family:Georgia, 'Times New Roman', Times, serif;">创新实践协会器材管理系统</h2>
-        </div>
-
       </div>
 
+      <section class="login-card">
+        <div class="login-card-head">
+          <h1>{{ mode === 'login' ? '欢迎回来' : '注册新账号' }}</h1>
+          <p>{{ mode === 'login' ? '登录后借用器材、查看借用进度' : '填写学号/工号和姓名，创建普通用户账号' }}</p>
+        </div>
 
-      <div>
-        <el-card class="login-card" shadow="never">
-          <template #header><strong>{{ mode === 'login' ? '登录' : '注册' }}</strong></template>
-          <el-alert v-if="success" :title="success" type="success" show-icon :closable="false" class="login-error" />
-          <el-alert v-if="error" :title="error" type="error" show-icon class="login-error" />
-          <el-form label-position="top" @submit.prevent="login">
-            <el-form-item label="学号/工号">
-              <el-input v-model="username" :disabled="loading" autocomplete="username" placeholder="请输入用户名" />
-            </el-form-item>
-            <el-form-item v-if="mode === 'register'" label="姓名">
-              <el-input v-model="name" :disabled="loading" autocomplete="name" placeholder="请输入姓名" />
-            </el-form-item>
-            <el-form-item label="密码">
-              <el-input v-model="password" type="password" :disabled="loading"
-                :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
-                :placeholder="mode === 'login' ? '请输入密码' : '请输入8-16位强密码'" show-password />
-              <small v-if="mode === 'register'">{{ passwordRule }}</small>
-            </el-form-item>
-            <el-form-item v-if="mode === 'register'" label="确认密码">
-              <el-input v-model="confirmPassword" :disabled="loading" type="password" autocomplete="new-password"
-                placeholder="请再次输入密码" show-password />
-            </el-form-item>
-            <el-button class="login-button" type="primary" native-type="submit" :loading="loading">
-              {{ mode === 'login' ? '登录' : '注册' }}
-            </el-button>
-            <el-button class="switch-button" link type="primary" :disabled="loading"
-              @click="mode = mode === 'login' ? 'register' : 'login'">
-              {{ mode === 'login' ? '没有账号？立即注册' : '已有账号？返回登录' }}
-            </el-button>
-          </el-form>
-        </el-card>
-      </div>
+        <el-alert v-if="success" :title="success" type="success" show-icon :closable="false" class="login-error" />
+        <el-alert v-if="error" :title="error" type="error" show-icon class="login-error" />
+
+        <el-form label-position="top" @submit.prevent="login">
+          <el-form-item label="学号/工号">
+            <el-input v-model="username" :disabled="loading" autocomplete="username" maxlength="50" placeholder="请输入学号或工号" />
+          </el-form-item>
+          <el-form-item v-if="mode === 'register'" label="姓名">
+            <el-input v-model="name" :disabled="loading" autocomplete="name" maxlength="50" placeholder="请输入真实姓名" />
+          </el-form-item>
+          <el-form-item label="密码">
+            <el-input v-model="password" type="password" :disabled="loading"
+              :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
+              :placeholder="mode === 'login' ? '请输入密码' : '请输入 8-16 位强密码'" show-password />
+            <p v-if="mode === 'register'" class="rule-hint">{{ passwordRule }}</p>
+          </el-form-item>
+          <el-form-item v-if="mode === 'register'" label="确认密码">
+            <el-input v-model="confirmPassword" :disabled="loading" type="password" autocomplete="new-password"
+              placeholder="请再次输入密码" show-password />
+          </el-form-item>
+          <el-button class="login-button" type="primary" native-type="submit" :loading="loading">
+            {{ mode === 'login' ? '登录' : '注册' }}
+          </el-button>
+          <el-button class="switch-button" link type="primary" :disabled="loading"
+            @click="mode = mode === 'login' ? 'register' : 'login'">
+            {{ mode === 'login' ? '没有账号？立即注册' : '已有账号？返回登录' }}
+          </el-button>
+        </el-form>
+      </section>
+
+      <p class="login-footer">仅限协会成员使用 · 忘记密码请联系管理员重置</p>
     </div>
-
   </main>
 </template>
 
 <style scoped>
-#slogan {
-  justify-content: center;
-  text-align: center;
-
-}
-
-.el-input {
-  --el-input-focus-border-color: #142B5D;
-}
-
 .login-page {
-  display: grid;
   min-height: 100vh;
+  display: grid;
   place-items: center;
-  background: #f5f7fa;
+  padding: 24px 16px;
+  background:
+    radial-gradient(900px 420px at 50% -8%, #e7eefb 0%, rgba(231, 238, 251, 0) 62%),
+    #f4f6fa;
+}
+
+.login-shell {
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.login-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+.login-logo {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 4px 16px rgba(20, 43, 93, 0.12);
+}
+
+.login-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.login-brand-text strong {
+  font-size: 19px;
+  color: #142b5d;
+  letter-spacing: 0.5px;
+}
+
+.login-brand-text span {
+  font-size: 12px;
+  color: var(--app-muted);
 }
 
 .login-card {
-  width: min(400px, calc(100vw - 32px));
+  width: 100%;
+  padding: 24px;
+  border: 1px solid var(--app-border);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(20, 43, 93, 0.08);
+}
+
+.login-card-head {
+  margin-bottom: 18px;
+}
+
+.login-card-head h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: #101828;
+}
+
+.login-card-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--app-muted);
 }
 
 .login-error {
-  margin-bottom: 16px;
+  margin-bottom: 14px;
+}
+
+.rule-hint {
+  width: 100%;
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--app-muted);
 }
 
 .login-button {
   width: 100%;
-  background-color: #142B5D;
-  border: #142B5D;
+  height: 40px;
+  margin-top: 2px;
+  font-size: 15px;
 }
 
 .switch-button {
-  margin-top: 16px;
-  color: #142B5D;
-
+  display: flex;
+  justify-content: center;
+  margin: 12px 0 0;
+  color: #142b5d;
 }
 
-@media(max-width:768px) {
+.login-footer {
+  margin: 18px 0 0;
+  font-size: 12px;
+  color: #98a2b3;
+  text-align: center;
+}
 
-  div {
-    flex-direction: column;
+@media (max-width: 768px) {
+  .login-card {
+    padding: 20px 16px;
   }
 
-  #logo img {
-    height: 12vh !important;
+  .login-logo {
+    width: 64px;
+    height: 64px;
   }
-
-  .slogan {
-    h2 {
-      font-size: 2vh !important;
-    }
-
-    margin: 0px !important;
-  }
-
 }
 </style>

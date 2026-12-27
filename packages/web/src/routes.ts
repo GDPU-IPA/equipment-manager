@@ -28,8 +28,13 @@ const routes: RouteRecordRaw[] = [
         meta: { admin: true }
     },
     {
+        path: '/my-borrows',
+        component: () => import('./components/MyBorrows.vue')
+    },
+    {
         path: '/borrows',
-        component: () => import('./components/Borrows.vue')
+        component: () => import('./components/Borrows.vue'),
+        meta: { admin: true }
     },
     {
         path: '/borrows/new',
@@ -39,9 +44,11 @@ const routes: RouteRecordRaw[] = [
         path: '/categories',
         component: () => import('./components/Categories.vue'),
         meta: { admin: true }
+    },
+    {
+        path: '/:pathMatch(.*)*',
+        redirect: '/'
     }
-
-
 
 ]
 

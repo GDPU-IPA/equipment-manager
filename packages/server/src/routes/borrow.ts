@@ -4,35 +4,28 @@ import type { Prisma as PrismaTypes } from '../db.js';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
-import { BorrowOperationError, lineStatus, orderStatus } from './borrow-state.js';
+import {
+  BorrowOperationError,
+  lineStatus,
+  LINE_STATUS_TEXT,
+  refreshOrderState,
+  sendBorrowError,
+} from './borrow-state.js';
+import { INT4_MAX, parseId, parsePagination, profileName } from './http.js';
+import { lockBorrowOrder, lockItems } from '../locks.js';
 
 const router: Router = express.Router();
 
-const parseId = (raw: unknown): number | null => {
-  const id = Number(raw);
-  return Number.isInteger(id) && id > 0 ? id : null;
-};
-
 function currentUserId(req: Request): number {
   return Number((req as AuthenticatedRequest).user.sub);
-}
-
-function sendOperationError(res: Response, error: unknown): boolean {
-  if (!(error instanceof BorrowOperationError)) return false;
-  res.status(error.statusCode).json({
-    code: error.responseCode,
-    msg: error.message,
-    data: null,
-  });
-  return true;
 }
 
 function validateItemList(items: unknown): items is Array<{ item_id: number; borrow_qty: number }> {
   if (!Array.isArray(items) || items.length === 0) return false;
   const seen = new Set<number>();
   for (const item of items) {
-    if (!item || !Number.isInteger(item.item_id) || item.item_id <= 0
-      || !Number.isInteger(item.borrow_qty) || item.borrow_qty <= 0
+    if (!item || !Number.isInteger(item.item_id) || item.item_id <= 0 || item.item_id > INT4_MAX
+      || !Number.isInteger(item.borrow_qty) || item.borrow_qty <= 0 || item.borrow_qty > INT4_MAX
       || seen.has(item.item_id)) return false;
     seen.add(item.item_id);
   }
@@ -48,8 +41,8 @@ function validateReturns(returns: unknown): returns is Array<{
   if (!Array.isArray(returns) || returns.length === 0) return false;
   const seen = new Set<number>();
   for (const item of returns) {
-    if (!item || !Number.isInteger(item.item_id) || item.item_id <= 0
-      || !Number.isInteger(item.return_qty) || item.return_qty <= 0
+    if (!item || !Number.isInteger(item.item_id) || item.item_id <= 0 || item.item_id > INT4_MAX
+      || !Number.isInteger(item.return_qty) || item.return_qty <= 0 || item.return_qty > INT4_MAX
       || ![1, 2, 3].includes(item.item_condition)
       || (item.remark !== undefined && typeof item.remark !== 'string')
       || seen.has(item.item_id)) return false;
@@ -60,9 +53,9 @@ function validateReturns(returns: unknown): returns is Array<{
 
 // GET /api/borrows?page=1&pageSize=20&status=1
 router.get('/', async (req: Request, res: Response) => {
-  const page = Math.max(Math.floor(Number(req.query.page)) || 1, 1);
-  const pageSize = Math.min(Math.max(Math.floor(Number(req.query.pageSize)) || 20, 1), 100);
-  const status = req.query.status === undefined ? null : Number(req.query.status);
+  const { page, pageSize } = parsePagination(req.query, 20, 100);
+  const rawStatus = req.query.status;
+  const status = rawStatus === undefined || rawStatus === '' ? null : Number(rawStatus);
   if (status !== null && ![0, 1, 2, 3, 4].includes(status)) {
     res.status(400).json({ code: 400, msg: 'invalid_borrow_status', data: null });
     return;
@@ -140,6 +133,110 @@ router.post('/', async (req: Request, res: Response) => {
   res.status(201).json({ code: 201, msg: 'success', data: created });
 });
 
+// GET /api/borrows/orders?scope=pending&page=1&pageSize=10
+const BORROW_SCOPE_STATUS: Record<string, number[] | null> = {
+  pending: [0],
+  borrowed: [1, 2],
+  returned: [3],
+  cancelled: [4],
+  all: null,
+};
+
+router.get('/orders', async (req: Request, res: Response) => {
+  const { page, pageSize } = parsePagination(req.query, 10, 50);
+  const requestedScope = typeof req.query.scope === 'string' ? req.query.scope : '';
+  if (requestedScope && requestedScope !== 'overdue' && !(requestedScope in BORROW_SCOPE_STATUS)) {
+    res.status(400).json({ code: 400, msg: 'invalid_borrow_scope', data: null });
+    return;
+  }
+
+  const user = (req as AuthenticatedRequest).user;
+  const mineOnly = req.query.mine === '1';
+  const userId = Number(user.sub);
+  const userWhere: PrismaTypes.BorrowOrderWhereInput =
+    user.role === 'admin' && !mineOnly ? {} : { user_id: userId };
+  const overdueWhere: PrismaTypes.BorrowOrderWhereInput = {
+    ...userWhere,
+    status: { in: [1, 2] },
+    due_date: { lt: new Date() },
+  };
+
+  const [grouped, overdueTotal] = await Promise.all([
+    prisma.borrowOrder.groupBy({
+      by: ['status'],
+      where: userWhere,
+      _count: { _all: true },
+    }),
+    prisma.borrowOrder.count({ where: overdueWhere }),
+  ]);
+  const counts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0, overdue: overdueTotal };
+  for (const row of grouped) {
+    const amount = row._count._all;
+    counts.all += amount;
+    if (row.status === 0) counts.pending += amount;
+    else if (row.status === 1 || row.status === 2) counts.borrowed += amount;
+    else if (row.status === 3) counts.returned += amount;
+    else if (row.status === 4) counts.cancelled += amount;
+  }
+  const scope = requestedScope
+    || (counts.pending > 0 ? 'pending' : counts.borrowed > 0 ? 'borrowed' : 'all');
+  const statusList = scope === 'overdue' ? undefined : BORROW_SCOPE_STATUS[scope];
+  const where: PrismaTypes.BorrowOrderWhereInput = scope === 'overdue'
+    ? overdueWhere
+    : {
+        ...userWhere,
+        ...(statusList ? { status: { in: statusList } } : {}),
+      };
+
+  const [total, orders] = await prisma.$transaction([
+    prisma.borrowOrder.count({ where }),
+    prisma.borrowOrder.findMany({
+      where,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      orderBy: scope === 'pending'
+        ? [{ submit_at: 'asc' }, { id: 'asc' }]
+        : scope === 'overdue'
+          ? [{ due_date: 'asc' }, { id: 'asc' }]
+          : [{ submit_at: 'desc' }, { id: 'desc' }],
+      include: {
+        user: { select: { username: true, profile: true } },
+        order_items: {
+          include: {
+            item: { select: { id: true, name: true, available_stock: true, total_stock: true, status: true } },
+          },
+          orderBy: { id: 'asc' },
+        },
+      },
+    }),
+  ]);
+
+  const list = orders.map((order) => {
+    return {
+      id: order.id,
+      user_id: order.user_id,
+      status: order.status,
+      submit_at: order.submit_at,
+      confirm_at: order.confirm_at,
+      due_date: order.due_date,
+      remark: order.remark,
+      username: order.user.username,
+      user_name: profileName(order.user.profile) || order.user.username,
+      items: order.order_items.map((line) => ({
+        item_id: line.item.id,
+        item_name: line.item.name,
+        borrow_qty: line.borrow_qty,
+        returned_qty: line.returned_qty,
+        available_stock: line.item.available_stock,
+        total_stock: line.item.total_stock,
+        item_status: line.item.status,
+      })),
+    };
+  });
+
+  res.json({ code: 200, msg: 'success', data: { list, page, pageSize, total, scope, counts } });
+});
+
 // GET /api/borrows/:id
 router.get('/:id', async (req: Request, res: Response) => {
   const id = parseId(req.params.id);
@@ -155,7 +252,7 @@ router.get('/:id', async (req: Request, res: Response) => {
       admin: { select: { username: true, profile: true } },
       order_items: {
         include: {
-          item: { select: { id: true, name: true } },
+          item: { select: { id: true, name: true, available_stock: true, total_stock: true } },
         },
         orderBy: { id: 'asc' },
       },
@@ -189,23 +286,24 @@ router.get('/:id', async (req: Request, res: Response) => {
       ...borrow,
       user_info: {
         ...borrow.user,
-        name: typeof borrow.user.profile === 'object' && borrow.user.profile !== null
-          && 'name' in borrow.user.profile ? borrow.user.profile.name : null,
+        name: profileName(borrow.user.profile) || null,
       },
       admin_info: borrow.admin ? {
         ...borrow.admin,
-        name: typeof borrow.admin.profile === 'object' && borrow.admin.profile !== null
-          && 'name' in borrow.admin.profile ? borrow.admin.profile.name : null,
+        name: profileName(borrow.admin.profile) || null,
       } : null,
-      items: borrow.order_items.map(({ item, ...line }) => ({
-        ...line,
-        item_id: item.id,
-        item_name: item.name,
-        status: lineStatus(line, damagedItemIds.has(item.id)),
-        status_text: lineStatus(line, damagedItemIds.has(item.id)) === 1
-          ? '未还完'
-          : lineStatus(line, damagedItemIds.has(item.id)) === 2 ? '已还清' : '损坏/遗失',
-      })),
+      items: borrow.order_items.map(({ item, ...line }) => {
+        const status = lineStatus(line, damagedItemIds.has(item.id));
+        return {
+          ...line,
+          item_id: item.id,
+          item_name: item.name,
+          available_stock: item.available_stock,
+          total_stock: item.total_stock,
+          status,
+          status_text: LINE_STATUS_TEXT[status],
+        };
+      }),
     },
   });
 });
@@ -223,40 +321,67 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
     return;
   }
   const dueDate = new Date(dueDateValue);
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
   if (Number.isNaN(dueDate.getTime())) {
     res.status(400).json({ code: 400, msg: 'invalid_due_date', data: null });
     return;
   }
+  const maxDueDate = new Date();
+  maxDueDate.setFullYear(maxDueDate.getFullYear() + 10);
+  if (dueDate.getTime() < startOfToday.getTime()) {
+    res.status(400).json({ code: 400, msg: 'due_date_cannot_be_in_the_past', data: null });
+    return;
+  }
+  if (dueDate.getTime() > maxDueDate.getTime()) {
+    res.status(400).json({ code: 400, msg: 'due_date_out_of_range', data: null });
+    return;
+  }
 
+  const adminId = currentUserId(req);
   try {
     const updated = await prisma.$transaction(async (tx) => {
+      await lockBorrowOrder(tx, id);
       const order = await tx.borrowOrder.findUnique({
         where: { id },
         include: { order_items: true },
       });
-      if (!order) throw new BorrowOperationError(404, 404, 'borrow_not_found');
-      if (order.status !== 0) throw new BorrowOperationError(409, 409, 'borrow_is_not_pending');
+      if (!order) throw new BorrowOperationError(404, 'borrow_not_found');
+      if (order.status !== 0) throw new BorrowOperationError(409, 'borrow_is_not_pending');
 
-      for (const line of order.order_items) {
+      const orderedLines = [...order.order_items].sort((a, b) => a.item_id - b.item_id);
+      await lockItems(tx, orderedLines.map((line) => line.item_id));
+      const items = await tx.item.findMany({
+        where: { id: { in: orderedLines.map((line) => line.item_id) } },
+        select: { id: true, status: true },
+      });
+      const itemsById = new Map(items.map((item) => [item.id, item]));
+      for (const line of orderedLines) {
+        if (itemsById.get(line.item_id)?.status !== 1) {
+          throw new BorrowOperationError(409, 'equipment_not_available');
+        }
+      }
+
+      for (const line of orderedLines) {
         const stock = await tx.item.updateMany({
           where: { id: line.item_id, status: 1, available_stock: { gte: line.borrow_qty } },
           data: { available_stock: { decrement: line.borrow_qty } },
         });
         if (stock.count === 0) {
-          throw new BorrowOperationError(409, 409, 'insufficient_available_stock');
+          throw new BorrowOperationError(409, 'insufficient_available_stock');
         }
       }
 
       const changed = await tx.borrowOrder.updateMany({
         where: { id, status: 0 },
         data: {
-          admin_id: currentUserId(req),
+          admin_id: adminId,
           confirm_at: new Date(),
           due_date: dueDate,
           status: 1,
         },
       });
-      if (changed.count === 0) throw new BorrowOperationError(409, 409, 'borrow_is_not_pending');
+      if (changed.count === 0) throw new BorrowOperationError(409, 'borrow_is_not_pending');
       return tx.borrowOrder.findUniqueOrThrow({
         where: { id },
         include: { order_items: { include: { item: { select: { id: true, name: true } } } } },
@@ -264,7 +389,7 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
     });
     res.json({ code: 200, msg: 'success', data: updated });
   } catch (error) {
-    if (sendOperationError(res, error)) return;
+    if (sendBorrowError(res, error)) return;
     throw error;
   }
 });
@@ -321,20 +446,23 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      await lockBorrowOrder(tx, id);
       const order = await tx.borrowOrder.findUnique({
         where: { id },
         include: { order_items: true },
       });
-      if (!order) throw new BorrowOperationError(404, 404, 'borrow_not_found');
+      if (!order) throw new BorrowOperationError(404, 'borrow_not_found');
       if (order.status !== 1 && order.status !== 2) {
-        throw new BorrowOperationError(409, 409, 'borrow_is_not_active');
+        throw new BorrowOperationError(409, 'borrow_is_not_active');
       }
 
-      for (const entry of returns) {
+      const sortedReturns = [...returns].sort((a, b) => a.item_id - b.item_id);
+      await lockItems(tx, sortedReturns.map((entry) => entry.item_id));
+      for (const entry of sortedReturns) {
         const line = order.order_items.find((item) => item.item_id === entry.item_id);
-        if (!line) throw new BorrowOperationError(400, 400, 'equipment_is_not_in_borrow');
+        if (!line) throw new BorrowOperationError(400, 'equipment_is_not_in_borrow');
         if (line.borrow_qty - line.returned_qty < entry.return_qty) {
-          throw new BorrowOperationError(409, 409, 'return_quantity_exceeds_unreturned_quantity');
+          throw new BorrowOperationError(409, 'return_quantity_exceeds_unreturned_quantity');
         }
 
         const updatedLine = await tx.borrowOrderItem.updateMany({
@@ -345,7 +473,7 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
           data: { returned_qty: { increment: entry.return_qty } },
         });
         if (updatedLine.count === 0) {
-          throw new BorrowOperationError(409, 409, 'return_quantity_exceeds_unreturned_quantity');
+          throw new BorrowOperationError(409, 'return_quantity_exceeds_unreturned_quantity');
         }
         await tx.returnRecord.create({
           data: {
@@ -363,28 +491,14 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
             data: { total_stock: { decrement: entry.return_qty } },
           });
           if (stock.count === 0) {
-            throw new BorrowOperationError(409, 409, 'total_stock_cannot_be_reduced');
+            throw new BorrowOperationError(409, 'total_stock_cannot_be_reduced');
           }
         } else {
           await tx.item.update({ where: { id: entry.item_id }, data: { available_stock: { increment: entry.return_qty } } });
         }
-        line.returned_qty += entry.return_qty;
       }
 
-      const updatedLines = await tx.borrowOrderItem.findMany({ where: { order_id: id } });
-      const damagedReturns = await tx.returnRecord.findMany({
-        where: { order_id: id, is_void: 0, item_condition: 3 },
-        select: { item_id: true },
-      });
-      const damagedItemIds = new Set(damagedReturns.map((record) => record.item_id));
-      for (const line of updatedLines) {
-        await tx.borrowOrderItem.update({
-          where: { id: line.id },
-          data: { status: lineStatus(line, damagedItemIds.has(line.item_id)) },
-        });
-      }
-      const updatedOrderStatus = orderStatus(updatedLines);
-      await tx.borrowOrder.update({ where: { id }, data: { status: updatedOrderStatus } });
+      await refreshOrderState(tx, id);
       return tx.borrowOrder.findUniqueOrThrow({
         where: { id },
         include: { order_items: { include: { item: { select: { id: true, name: true } } } } },
@@ -392,7 +506,7 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
     });
     res.json({ code: 200, msg: 'success', data: result });
   } catch (error) {
-    if (sendOperationError(res, error)) return;
+    if (sendBorrowError(res, error)) return;
     throw error;
   }
 });

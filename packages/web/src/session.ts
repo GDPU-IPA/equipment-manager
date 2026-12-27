@@ -15,10 +15,16 @@ export function clearSession() {
   currentUser.value = null
   for (const key of ['token', 'role', 'username']) localStorage.removeItem(key)
 }
+export function applyCurrentUser(user: CurrentUser) {
+  currentUser.value = user
+  localStorage.setItem('username', user.username)
+  localStorage.setItem('role', user.role)
+}
+export function updateSessionToken(token: string) {
+  localStorage.setItem('token', token)
+}
 export async function loadCurrentUser() {
   const { data } = await api.get<ApiResponse<CurrentUser>>('/user/me')
-  currentUser.value = data.data
-  localStorage.setItem('username', data.data.username)
-  localStorage.setItem('role', data.data.role)
+  applyCurrentUser(data.data)
   return data.data
 }

@@ -4,8 +4,35 @@ import { Prisma } from '@prisma/client';
 import type { Prisma as PrismaTypes } from '../db.js';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
+import type { AuthenticatedRequest } from '../auth/require-auth.js';
+import { INT4_MAX, parseId, sendError } from './http.js';
+import { lockCategory } from '../locks.js';
 
 const router: Router = express.Router();
+
+class CategoryStatusError extends Error {
+  constructor(readonly statusCode: number, message: string, readonly details: unknown = null) {
+    super(message);
+  }
+}
+
+function validateCategoryName(name: unknown): string | null {
+  return typeof name !== 'string' || !name.trim() || name.trim().length > 50
+    ? 'name_is_required_or_too_long'
+    : null;
+}
+
+function validateSortOrder(sortOrder: unknown): string | null {
+  return !Number.isInteger(sortOrder) || Math.abs(sortOrder as number) > INT4_MAX
+    ? 'sort_order_must_be_an_integer'
+    : null;
+}
+
+function validateIcon(icon: unknown): string | null {
+  return icon !== undefined && icon !== null && typeof icon !== 'string'
+    ? 'icon_must_be_a_string_or_null'
+    : null;
+}
 
 const categorySelect = {
   id: true,
@@ -13,22 +40,22 @@ const categorySelect = {
   name: true,
   sort_order: true,
   icon: true,
+  status: true,
 } satisfies PrismaTypes.ItemCategorySelect;
 
-const parseId = (raw: unknown): number | null => {
-  const id = Number(raw);
-  return Number.isInteger(id) && id > 0 ? id : null;
-};
-
-async function validateParent(parentId: number, categoryId?: number): Promise<boolean> {
+async function validateParent(
+  parentId: number,
+  categoryId?: number,
+  client: PrismaTypes.TransactionClient | typeof prisma = prisma,
+): Promise<boolean> {
   if (parentId === 0) return true;
   const seen = new Set<number>();
   let currentId: number | null = parentId;
   while (currentId !== null) {
     if (currentId === categoryId || seen.has(currentId)) return false;
     seen.add(currentId);
-    const parent: { parent_id: number } | null = await prisma.itemCategory.findUnique({
-      where: { id: currentId },
+    const parent: { parent_id: number } | null = await client.itemCategory.findFirst({
+      where: { id: currentId, status: 1 },
       select: { parent_id: true },
     });
     if (!parent) return false;
@@ -37,11 +64,13 @@ async function validateParent(parentId: number, categoryId?: number): Promise<bo
   return true;
 }
 
-// GET /api/categories
-router.get('/', async (_req: Request, res: Response) => {
+// GET /api/categories?all=1（管理员可同时看到停用分类）
+router.get('/', async (req: Request, res: Response) => {
+  const includeDisabled = req.query.all === '1'
+    && (req as AuthenticatedRequest).user.role === 'admin';
   const categories = await prisma.itemCategory.findMany({
-    where: { status: 1 },
-    orderBy: [{ parent_id: 'asc' }, { sort_order: 'asc' }],
+    where: includeDisabled ? {} : { status: 1 },
+    orderBy: [{ parent_id: 'asc' }, { sort_order: 'asc' }, { id: 'asc' }],
     select: categorySelect,
   });
   res.json({ code: 200, msg: 'success', data: categories });
@@ -64,20 +93,23 @@ router.get('/:id', async (req: Request, res: Response) => {
 
 router.post('/', requireAdmin, async (req: Request, res: Response) => {
   const { parent_id: parentId, name, sort_order: sortOrder, icon } = req.body ?? {};
-  if (!Number.isInteger(parentId) || parentId < 0) {
+  if (!Number.isInteger(parentId) || parentId < 0 || parentId > INT4_MAX) {
     res.status(400).json({ code: 400, msg: 'parent_id_must_be_non_negative', data: null });
     return;
   }
-  if (typeof name !== 'string' || !name.trim() || name.trim().length > 50) {
-    res.status(400).json({ code: 400, msg: 'name_is_required_or_too_long', data: null });
+  const nameError = validateCategoryName(name);
+  if (nameError) {
+    sendError(res, 400, nameError);
     return;
   }
-  if (sortOrder !== undefined && !Number.isInteger(sortOrder)) {
-    res.status(400).json({ code: 400, msg: 'sort_order_must_be_an_integer', data: null });
+  const sortError = sortOrder === undefined ? null : validateSortOrder(sortOrder);
+  if (sortError) {
+    sendError(res, 400, sortError);
     return;
   }
-  if (icon !== undefined && icon !== null && typeof icon !== 'string') {
-    res.status(400).json({ code: 400, msg: 'icon_must_be_a_string_or_null', data: null });
+  const iconError = validateIcon(icon);
+  if (iconError) {
+    sendError(res, 400, iconError);
     return;
   }
   if (!(await validateParent(parentId))) {
@@ -116,27 +148,40 @@ router.patch('/:id/status', requireAdmin, async (req: Request, res: Response) =>
     res.status(400).json({ code: 400, msg: 'status_must_be_0_or_1', data: null });
     return;
   }
-  if (status === 0) {
-    const [activeItems, activeChildren] = await Promise.all([
-      prisma.item.count({ where: { category_id: id, status: 1 } }),
-      prisma.itemCategory.count({ where: { parent_id: id, status: 1 } }),
-    ]);
-    if (activeItems > 0 || activeChildren > 0) {
-      res.status(409).json({
-        code: 409,
-        msg: 'category_has_active_items_or_children',
-        data: { items: activeItems, children: activeChildren },
+  try {
+    await prisma.$transaction(async (tx) => {
+      await lockCategory(tx, id);
+      const current = await tx.itemCategory.findUnique({
+        where: { id },
+        select: { parent_id: true },
       });
+      if (!current) throw new CategoryStatusError(404, 'category_not_found');
+      if (status === 1 && current.parent_id !== 0 && !(await validateParent(current.parent_id, id, tx))) {
+        throw new CategoryStatusError(409, 'parent_category_is_disabled');
+      }
+      if (status === 0) {
+        const [activeItems, activeChildren] = await Promise.all([
+          tx.item.count({ where: { category_id: id, status: 1 } }),
+          tx.itemCategory.count({ where: { parent_id: id, status: 1 } }),
+        ]);
+        if (activeItems > 0 || activeChildren > 0) {
+          throw new CategoryStatusError(409, 'category_has_active_items_or_children', {
+            items: activeItems,
+            children: activeChildren,
+          });
+        }
+      }
+      const changed = await tx.itemCategory.updateMany({ where: { id }, data: { status } });
+      if (changed.count === 0) throw new CategoryStatusError(404, 'category_not_found');
+    });
+    res.json({ code: 200, msg: 'success', data: { id, status } });
+  } catch (error) {
+    if (error instanceof CategoryStatusError) {
+      sendError(res, error.statusCode, error.message, error.details);
       return;
     }
+    throw error;
   }
-
-  const result = await prisma.itemCategory.updateMany({ where: { id }, data: { status } });
-  if (result.count === 0) {
-    res.status(404).json({ code: 404, msg: 'category_not_found', data: null });
-    return;
-  }
-  res.json({ code: 200, msg: 'success', data: { id, status } });
 });
 
 router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
@@ -154,33 +199,30 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
 
   const data: PrismaTypes.ItemCategoryUpdateInput = {};
   if (parentId !== undefined) {
-    if (!Number.isInteger(parentId) || parentId < 0 || !(await validateParent(parentId, id))) {
+    if (!Number.isInteger(parentId) || parentId < 0 || parentId > INT4_MAX || !(await validateParent(parentId, id))) {
       res.status(400).json({ code: 400, msg: 'invalid_parent_category', data: null });
       return;
     }
     data.parent_id = parentId;
   }
-  if (name !== undefined) {
-    if (typeof name !== 'string' || !name.trim() || name.trim().length > 50) {
-      res.status(400).json({ code: 400, msg: 'name_is_required_or_too_long', data: null });
-      return;
-    }
-    data.name = name.trim();
+  const nameError = name === undefined ? null : validateCategoryName(name);
+  if (nameError) {
+    sendError(res, 400, nameError);
+    return;
   }
-  if (sortOrder !== undefined) {
-    if (!Number.isInteger(sortOrder)) {
-      res.status(400).json({ code: 400, msg: 'sort_order_must_be_an_integer', data: null });
-      return;
-    }
-    data.sort_order = sortOrder;
+  if (name !== undefined) data.name = name.trim();
+  const sortError = sortOrder === undefined ? null : validateSortOrder(sortOrder);
+  if (sortError) {
+    sendError(res, 400, sortError);
+    return;
   }
-  if (icon !== undefined) {
-    if (icon !== null && typeof icon !== 'string') {
-      res.status(400).json({ code: 400, msg: 'icon_must_be_a_string_or_null', data: null });
-      return;
-    }
-    data.icon = icon;
+  if (sortOrder !== undefined) data.sort_order = sortOrder;
+  const iconError = validateIcon(icon);
+  if (iconError) {
+    sendError(res, 400, iconError);
+    return;
   }
+  if (icon !== undefined) data.icon = icon;
   if (Object.keys(data).length === 0) {
     res.status(400).json({ code: 400, msg: 'no_fields_to_update', data: null });
     return;
