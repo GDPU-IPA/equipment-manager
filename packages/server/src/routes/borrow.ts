@@ -11,7 +11,7 @@ import {
   refreshOrderState,
   sendBorrowError,
 } from './borrow-state.js';
-import { INT4_MAX, parseId, parsePagination, profileName } from './http.js';
+import { INT4_MAX, parseDateRange, parseId, parsePagination, profileName } from './http.js';
 import { lockBorrowOrder, lockItems } from '../locks.js';
 
 const router: Router = express.Router();
@@ -149,14 +149,30 @@ router.get('/orders', async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: 'invalid_borrow_scope', data: null });
     return;
   }
+  const range = parseDateRange(req.query);
+  if (!range.ok) {
+    res.status(400).json({ code: 400, msg: range.error, data: null });
+    return;
+  }
 
   const user = (req as AuthenticatedRequest).user;
   const mineOnly = req.query.mine === '1';
   const userId = Number(user.sub);
   const userWhere: PrismaTypes.BorrowOrderWhereInput =
     user.role === 'admin' && !mineOnly ? {} : { user_id: userId };
-  const overdueWhere: PrismaTypes.BorrowOrderWhereInput = {
+  const scopedWhere: PrismaTypes.BorrowOrderWhereInput = {
     ...userWhere,
+    ...(range.start || range.end
+      ? {
+          submit_at: {
+            ...(range.start ? { gte: range.start } : {}),
+            ...(range.end ? { lte: range.end } : {}),
+          },
+        }
+      : {}),
+  };
+  const overdueWhere: PrismaTypes.BorrowOrderWhereInput = {
+    ...scopedWhere,
     status: { in: [1, 2] },
     due_date: { lt: new Date() },
   };
@@ -164,7 +180,7 @@ router.get('/orders', async (req: Request, res: Response) => {
   const [grouped, overdueTotal] = await Promise.all([
     prisma.borrowOrder.groupBy({
       by: ['status'],
-      where: userWhere,
+      where: scopedWhere,
       _count: { _all: true },
     }),
     prisma.borrowOrder.count({ where: overdueWhere }),
@@ -184,7 +200,7 @@ router.get('/orders', async (req: Request, res: Response) => {
   const where: PrismaTypes.BorrowOrderWhereInput = scope === 'overdue'
     ? overdueWhere
     : {
-        ...userWhere,
+        ...scopedWhere,
         ...(statusList ? { status: { in: statusList } } : {}),
       };
 

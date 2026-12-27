@@ -4,13 +4,14 @@ import { useRouter } from 'vue-router'
 import { Refresh, ShoppingCart, Tickets } from '@element-plus/icons-vue'
 import type { OrderSummary, Scope } from '../order'
 import { useOrderList } from '../order-list'
+import DateRangeFilter from './DateRangeFilter.vue'
 import OrderCard from './OrderCard.vue'
 import OrderDetailDrawer from './OrderDetailDrawer.vue'
 import OrderTabs from './OrderTabs.vue'
 
 const router = useRouter()
 const {
-  scope, counts, orders, page, pageSize, total, loading, error, cancellingId,
+  scope, dateRange, counts, orders, page, pageSize, total, loading, error, cancellingId,
   loadOrders, selectScope, handleSizeChange, cancelOrder,
 } = useOrderList({ mine: true })
 
@@ -63,6 +64,7 @@ onMounted(() => loadOrders())
 
     <el-card shadow="never">
       <OrderTabs :scope="scope" :counts="counts" @select="selectScope" />
+      <DateRangeFilter v-model="dateRange" />
 
       <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
 

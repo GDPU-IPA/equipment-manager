@@ -6,6 +6,7 @@ import { Refresh, Tickets } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 import { dueAfterDays, disableInvalidDueDate, QUICK_DUES, type OrderSummary, type Scope } from '../order'
 import { useOrderList } from '../order-list'
+import DateRangeFilter from './DateRangeFilter.vue'
 import ExportDetailDialog from './ExportDetailDialog.vue'
 import OrderCard from './OrderCard.vue'
 import OrderDetailDrawer from './OrderDetailDrawer.vue'
@@ -14,7 +15,7 @@ import ReturnDrawer from './ReturnDrawer.vue'
 
 const router = useRouter()
 const {
-  scope, scopeChosen, counts, orders, page, pageSize, total, loading, error, cancellingId,
+  scope, scopeChosen, dateRange, counts, orders, page, pageSize, total, loading, error, cancellingId,
   loadOrders, selectScope, lockScope, handleSizeChange, cancelOrder,
 } = useOrderList()
 
@@ -171,6 +172,7 @@ onMounted(() => loadOrders())
 
     <el-card shadow="never">
       <OrderTabs :scope="scope" :counts="counts" @select="changeScope" />
+      <DateRangeFilter v-model="dateRange" />
 
       <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
 

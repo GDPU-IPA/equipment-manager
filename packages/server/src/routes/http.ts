@@ -29,3 +29,34 @@ export function profileName(profile: unknown): string {
   const name = (profile as Record<string, unknown>).name;
   return typeof name === 'string' ? name.trim() : '';
 }
+
+function isValidDateInput(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return false;
+  const pad = (count: number) => String(count).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` === value;
+}
+
+export function parseDateRange(query: Record<string, unknown>):
+  | { ok: true; start: Date | null; end: Date | null }
+  | { ok: false; error: 'invalid_date_range' } {
+  const startRaw = query.start;
+  const endRaw = query.end;
+  if ((startRaw !== undefined && startRaw !== '' && typeof startRaw !== 'string')
+    || (endRaw !== undefined && endRaw !== '' && typeof endRaw !== 'string')) {
+    return { ok: false, error: 'invalid_date_range' };
+  }
+  const startText = typeof startRaw === 'string' && startRaw !== '' ? startRaw : null;
+  const endText = typeof endRaw === 'string' && endRaw !== '' ? endRaw : null;
+  if ((startText !== null && !isValidDateInput(startText))
+    || (endText !== null && !isValidDateInput(endText))) {
+    return { ok: false, error: 'invalid_date_range' };
+  }
+  const start = startText ? new Date(`${startText}T00:00:00`) : null;
+  const end = endText ? new Date(`${endText}T23:59:59.999`) : null;
+  if (start && end && start.getTime() > end.getTime()) {
+    return { ok: false, error: 'invalid_date_range' };
+  }
+  return { ok: true, start, end };
+}
