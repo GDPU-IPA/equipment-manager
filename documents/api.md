@@ -162,10 +162,10 @@
 | 查询参数 | 类型 | 必填 | 说明 |
 | :--- | :--- | :--- | :--- |
 | page / pageSize | int | 否 | 分页，`pageSize` 上限 50 |
-| scope | string | 否 | `all` / `pending`(待审批) / `borrowed`(借出中，含部分归还) / `returned`(已结清) / `cancelled`(已取消)，非法值返回 400 `invalid_borrow_scope` |
+| scope | string | 否 | `all` / `pending`(待审批) / `borrowed`(借出中，含部分归还) / `overdue`(已逾期：借用中且应还时间早于当前时间，按应还时间升序) / `returned`(已结清) / `cancelled`(已取消)，非法值返回 400 `invalid_borrow_scope` |
 | mine | string | 否 | `1` 表示只看自己的订单；非管理员始终只看自己的 |
 
-响应 `data`：`{ list, page, pageSize, total, scope, counts }`。不传 `scope` 时 `scope` 自动选择：有待审批取 `pending`，否则有借出中取 `borrowed`，否则 `all`；`counts` 为 `{ all, pending, borrowed, returned, cancelled }`，按当前用户可见范围统计。
+响应 `data`：`{ list, page, pageSize, total, scope, counts }`。不传 `scope` 时 `scope` 自动选择：有待审批取 `pending`，否则有借出中取 `borrowed`，否则 `all`；`counts` 为 `{ all, pending, borrowed, returned, cancelled, overdue }`，按当前用户可见范围统计（未设置应还时间的订单不计入 `overdue`）。`list` 中每笔订单的 `items` 包含器材明细及当前库存：`item_id`、`item_name`、`borrow_qty`、`returned_qty`、`available_stock`、`total_stock`、`item_status`（器材状态：1-启用，0-停用）。
 
 ### 1. 申请借用 (`POST /api/borrows`)
 | 字段 | 类型 | 必填 | 说明 | 示例 |
@@ -200,7 +200,7 @@
 | admin_info | object | 审批管理员信息 (若已审批) | `{ "username": "admin01", "name": "李四" }` |
 | submit_at | string | 提交申请时间 | "2026-09-20 10:00:00.000000" |
 | confirm_at | string | 审批时间 (未审批则为 null) | "2026-09-20 14:30:00.000000" |
-| due_date | string | 应还时间 | "2026-10-01 18:00:00.000000" |
+| due_date | string \| null | 应还时间（未指定时为 null，不计入逾期） | "2026-10-01 18:00:00.000000" |
 | status | int | 订单状态：0-待审批, 1-借用中, 2-部分归还, 3-已结清, 4-已取消 | 1 |
 | items | array | **订单明细列表** (见下方) | - |
 
@@ -212,6 +212,8 @@
   "item_name": "数字万用表",
   "borrow_qty": 2,
   "returned_qty": 1,
+  "available_stock": 5,
+  "total_stock": 10,
   "status": 1, 
   "status_text": "未还完" 
 }
