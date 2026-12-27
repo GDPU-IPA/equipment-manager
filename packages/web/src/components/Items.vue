@@ -167,8 +167,8 @@ async function toggleStatus(row: Item): Promise<boolean> {
   try {
     await api.patch(`/equipments/${row.id}/status`, { status: next })
     row.status = next
-    await reloadSilently()
     ElMessage.success(next === 1 ? '器材已启用' : '器材已停用')
+    window.setTimeout(() => { void reloadSilently() }, 0)
     return true
   } catch (reason) {
     ElMessage.error(errorMessage(reason))

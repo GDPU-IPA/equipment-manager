@@ -148,7 +148,8 @@ async function toggleUserStatus(user: UserRecord): Promise<boolean> {
     await api.patch(`/user/${user.id}/status`, { status: next })
     user.status = next
     ElMessage.success(next === 1 ? `已启用 ${displayName(user)}` : `已停用 ${displayName(user)}`)
-    await loadUsers(true)
+    // 等开关完成自身状态更新后再刷新列表，避免行被筛选移除时触发已卸载开关的更新
+    window.setTimeout(() => { void loadUsers(true) }, 0)
     return true
   } catch (reason) {
     ElMessage.error(errorMessage(reason))
