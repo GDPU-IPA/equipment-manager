@@ -80,6 +80,7 @@ const ERROR_TEXT: Record<string, string> = {
   sort_order_must_be_an_integer: '排序必须是整数',
   icon_must_be_a_string_or_null: '图标格式不正确',
   description_must_be_a_string_or_null: '描述格式不正确',
+  description_too_long: '描述不能超过 1000 个字符',
   borrow_not_found: '借用订单不存在',
   borrow_access_denied: '无权查看该借用订单',
   borrow_is_not_pending: '订单不是待审批状态',

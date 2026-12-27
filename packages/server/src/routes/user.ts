@@ -263,9 +263,12 @@ router.patch('/:id/profile', requireAdmin, async (req: Request, res: Response) =
     res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
     return;
   }
-  if (!isProfile(profile) || (profile.name ?? '').trim().length > 50
-    || Object.values(profile).some((field) => field.length > 255)) {
+  if (!isProfile(profile)) {
     res.status(400).json({ code: 400, msg: 'profile_with_name_is_required', data: null });
+    return;
+  }
+  if ((profile.name ?? '').trim().length > 50 || Object.values(profile).some((field) => field.length > 255)) {
+    res.status(400).json({ code: 400, msg: 'profile_field_too_long', data: null });
     return;
   }
   if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {
@@ -289,9 +292,13 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
   const { page, pageSize } = parsePagination(req.query, 20, 100);
 
   const role = typeof req.query.role === 'string' ? req.query.role.trim() : '';
+  if (role && role !== 'user' && role !== 'admin') {
+    res.status(400).json({ code: 400, msg: 'invalid_role', data: null });
+    return;
+  }
   const rawStatus = req.query.status;
   const status = rawStatus === undefined || rawStatus === '' ? undefined : Number(rawStatus);
-  if (status !== undefined && !Number.isInteger(status)) {
+  if (status !== undefined && status !== 0 && status !== 1) {
     res.status(400).json({ code: 400, msg: 'invalid_status', data: null });
     return;
   }

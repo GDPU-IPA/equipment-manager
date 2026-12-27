@@ -196,6 +196,10 @@ router.post('/', requireAdmin, async (req: Request, res: Response) => {
         res.status(400).json({ code: 400, msg: 'description_must_be_a_string_or_null', data: null });
         return;
     }
+    if (typeof description === 'string' && description.length > 1000) {
+        res.status(400).json({ code: 400, msg: 'description_too_long', data: null });
+        return;
+    }
 
     const category = await prisma.itemCategory.findFirst({ where: { id: category_id, status: 1 }, select: { id: true } });
     if (!category) {
@@ -245,6 +249,10 @@ router.patch('/:id', requireAdmin, async (req: Request, res: Response) => {
     }
     if (description !== undefined && description !== null && typeof description !== 'string') {
         res.status(400).json({ code: 400, msg: 'description_must_be_a_string_or_null', data: null });
+        return;
+    }
+    if (typeof description === 'string' && description.length > 1000) {
+        res.status(400).json({ code: 400, msg: 'description_too_long', data: null });
         return;
     }
     if (description !== undefined) {

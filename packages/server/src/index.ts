@@ -24,14 +24,22 @@ app.use(cors());
 app.use(express.json());
 
 function hasNulByte(value: unknown): boolean {
-  if (typeof value === 'string') return value.includes('\u0000');
-  if (Array.isArray(value)) return value.some(hasNulByte);
-  if (value && typeof value === 'object') return Object.values(value).some(hasNulByte);
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (typeof current === 'string') {
+      if (current.includes('\u0000')) return true;
+    } else if (Array.isArray(current)) {
+      for (const item of current) stack.push(item);
+    } else if (current && typeof current === 'object') {
+      for (const item of Object.values(current)) stack.push(item);
+    }
+  }
   return false;
 }
 
 app.use((req, res, next) => {
-  if (req.originalUrl.includes('%00') || hasNulByte(req.query) || hasNulByte(req.body)) {
+  if (req.originalUrl.includes('%00') || hasNulByte(req.query) || hasNulByte(req.body) || hasNulByte(req.params)) {
     res.status(400).json({ code: 400, msg: 'invalid_characters', data: null });
     return;
   }

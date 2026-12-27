@@ -400,7 +400,8 @@ onMounted(() => {
         </div>
         <p v-if="editingId" class="form-hint">已借出 {{ borrowedStock }} 件，总库存不能少于该数量</p>
         <el-form-item label="描述" class="desc-item">
-          <el-input v-model="form.description" type="textarea" :rows="3" placeholder="规格、配件、存放位置等（选填）" />
+          <el-input v-model="form.description" type="textarea" :rows="3" maxlength="1000"
+            placeholder="规格、配件、存放位置等（选填）" />
         </el-form-item>
       </el-form>
       <template #footer>
