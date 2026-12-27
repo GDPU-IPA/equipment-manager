@@ -37,7 +37,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
         order: { select: { id: true, user: { select: { username: true, profile: true } } } },
         item: { select: { name: true } },
         admin: { select: { username: true, profile: true } },
-        voided_by: { select: { username: true } },
+        voided_by: { select: { username: true, profile: true } },
       },
     }),
   ]);
@@ -54,7 +54,7 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
     is_void: record.is_void,
     void_reason: record.void_reason,
     void_at: record.void_at,
-    void_by_name: record.voided_by?.username ?? null,
+    void_by_name: record.voided_by ? (profileName(record.voided_by.profile) || record.voided_by.username) : null,
     user_name: profileName(record.order.user.profile) || record.order.user.username,
     username: record.order.user.username,
   }));
