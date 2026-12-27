@@ -185,11 +185,11 @@
 ### 2. 审批借用 (`PATCH /api/borrows/{id}/approve`)
 | 字段 | 类型 | 必填 | 说明 | 示例 |
 | :--- | :--- | :--- | :--- | :--- |
-| due_date | string | 是 | 预计应还时间（ISO 8601 或 `yyyy-mm-dd hh:mm:ss`），不能早于当天 | "2026-10-01T10:00:00.000Z" |
+| due_date | string \| null | 否 | 预计应还时间（ISO 8601 或 `yyyy-mm-dd hh:mm:ss`），不能早于当天；不传、传 `null` 或空字符串表示未指定 | "2026-10-01T10:00:00.000Z" |
 
 * 管理员可以审批任意待审批订单（包括本人提交的申请）。
 * 订单内任一器材已停用/不存在时返回 409 `equipment_not_available`；库存不足返回 409 `insufficient_available_stock`；整个审批在事务内完成，失败不扣库存。
-* 应还时间早于服务器当天返回 400 `due_date_cannot_be_in_the_past`。
+* 应还时间早于服务器当天返回 400 `due_date_cannot_be_in_the_past`；未指定应还时间的订单不会计入逾期。
 
 ### 3. 借用详情 (`GET /api/borrows/{id}`)
 #### 响应字段 (data)

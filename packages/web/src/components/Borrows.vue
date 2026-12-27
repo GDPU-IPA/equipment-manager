@@ -30,7 +30,7 @@ const EMPTY_TEXT: Record<Scope, string> = {
 // 审批通过（行内展开）
 const approveId = ref<number | null>(null)
 const approveDue = ref('')
-const quickDueDays = ref<number | null>(7)
+const quickDueDays = ref<number | 'unset' | null>(7)
 const approving = ref(false)
 
 function changeScope(next: Scope) {
@@ -53,6 +53,11 @@ function pickQuickDue(days: number) {
   approveDue.value = dueAfterDays(days)
 }
 
+function pickUnsetDue() {
+  quickDueDays.value = 'unset'
+  approveDue.value = ''
+}
+
 function stockHint(line: OrderSummary['items'][number]) {
   if (line.item_status !== 1) return `已停用（可借 ${line.available_stock}/${line.total_stock}）`
   if (line.available_stock < line.borrow_qty) return `库存不足（可借 ${line.available_stock}/${line.total_stock}）`
@@ -66,18 +71,22 @@ function closeApprove() {
 
 async function confirmApprove(order: OrderSummary) {
   if (approving.value) return
-  if (!approveDue.value) {
-    ElMessage.warning('请选择应还时间')
-    return
-  }
-  const due = new Date(approveDue.value.replace(' ', 'T'))
-  if (Number.isNaN(due.getTime())) {
-    ElMessage.warning('请选择有效的应还时间')
-    return
+  let dueDate: string | null = null
+  if (quickDueDays.value !== 'unset') {
+    if (!approveDue.value) {
+      ElMessage.warning('请选择应还时间或设为未指定')
+      return
+    }
+    const due = new Date(approveDue.value.replace(' ', 'T'))
+    if (Number.isNaN(due.getTime())) {
+      ElMessage.warning('请选择有效的应还时间')
+      return
+    }
+    dueDate = due.toISOString()
   }
   approving.value = true
   try {
-    await api.patch(`/borrows/${order.id}/approve`, { due_date: due.toISOString() })
+    await api.patch(`/borrows/${order.id}/approve`, { due_date: dueDate })
     ElMessage.success('审批通过，库存已扣减')
     approveId.value = null
     lockScope()
@@ -187,6 +196,8 @@ onMounted(() => loadOrders())
                 <div class="quick-dues">
                   <button v-for="days in QUICK_DUES" :key="days" type="button" class="quick-chip"
                     :class="{ active: quickDueDays === days }" @click="pickQuickDue(days)">{{ days }} 天后</button>
+                  <button type="button" class="quick-chip" :class="{ active: quickDueDays === 'unset' }"
+                    @click="pickUnsetDue">未指定</button>
                 </div>
               </div>
               <div class="approve-row">

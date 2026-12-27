@@ -316,26 +316,30 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
     res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
     return;
   }
-  if (typeof dueDateValue !== 'string' || !dueDateValue.trim()) {
-    res.status(400).json({ code: 400, msg: 'due_date_is_required', data: null });
-    return;
-  }
-  const dueDate = new Date(dueDateValue);
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  if (Number.isNaN(dueDate.getTime())) {
-    res.status(400).json({ code: 400, msg: 'invalid_due_date', data: null });
-    return;
-  }
-  const maxDueDate = new Date();
-  maxDueDate.setFullYear(maxDueDate.getFullYear() + 10);
-  if (dueDate.getTime() < startOfToday.getTime()) {
-    res.status(400).json({ code: 400, msg: 'due_date_cannot_be_in_the_past', data: null });
-    return;
-  }
-  if (dueDate.getTime() > maxDueDate.getTime()) {
-    res.status(400).json({ code: 400, msg: 'due_date_out_of_range', data: null });
-    return;
+  let dueDate: Date | null = null;
+  if (dueDateValue !== undefined && dueDateValue !== null && dueDateValue !== '') {
+    if (typeof dueDateValue !== 'string' || !dueDateValue.trim()) {
+      res.status(400).json({ code: 400, msg: 'invalid_due_date', data: null });
+      return;
+    }
+    const parsedDueDate = new Date(dueDateValue);
+    if (Number.isNaN(parsedDueDate.getTime())) {
+      res.status(400).json({ code: 400, msg: 'invalid_due_date', data: null });
+      return;
+    }
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const maxDueDate = new Date();
+    maxDueDate.setFullYear(maxDueDate.getFullYear() + 10);
+    if (parsedDueDate.getTime() < startOfToday.getTime()) {
+      res.status(400).json({ code: 400, msg: 'due_date_cannot_be_in_the_past', data: null });
+      return;
+    }
+    if (parsedDueDate.getTime() > maxDueDate.getTime()) {
+      res.status(400).json({ code: 400, msg: 'due_date_out_of_range', data: null });
+      return;
+    }
+    dueDate = parsedDueDate;
   }
 
   const adminId = currentUserId(req);
