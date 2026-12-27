@@ -102,7 +102,7 @@ export function useOrderList(options: { mine?: boolean } = {}) {
   }
 
   return {
-    scope, counts, orders, page, pageSize, total, loading, error, cancellingId,
+    scope, scopeChosen, counts, orders, page, pageSize, total, loading, error, cancellingId,
     loadOrders, selectScope, lockScope, handleSizeChange, cancelOrder,
   }
 }

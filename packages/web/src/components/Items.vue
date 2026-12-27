@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowRight, Box, Plus, Search } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
+import { dateStamp, downloadCsv } from '../csv'
 import { flattenCategoryTree } from '../categories'
 
 interface Category { id: number; parent_id: number; name: string; sort_order: number; status: number }
@@ -94,6 +95,48 @@ async function loadItems(silent = false) {
 
 async function reloadSilently() {
   await Promise.all([loadItems(true), loadSummary()])
+}
+
+const exporting = ref(false)
+async function exportCsv() {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    const rows: Array<Array<unknown>> = []
+    let exportPage = 1
+    const exportPageSize = 100
+    while (true) {
+      const { data } = await api.get<ApiResponse<PageData<Item>>>('/equipments', {
+        params: {
+          page: exportPage,
+          pageSize: exportPageSize,
+          name: keyword.value.trim() || undefined,
+          category_id: categoryId.value,
+          state: state.value || undefined,
+        },
+      })
+      rows.push(...data.data.list.map(item => [
+        item.name,
+        item.category?.name || '未分类',
+        item.description || '',
+        item.total_stock,
+        item.available_stock,
+        item.status === 1 ? '启用' : '停用',
+      ]))
+      if (rows.length >= data.data.total || data.data.list.length === 0) break
+      exportPage += 1
+    }
+    if (!rows.length) {
+      ElMessage.warning('当前筛选下没有可导出的器材')
+      return
+    }
+    downloadCsv(`器材清单-${dateStamp()}.csv`, ['器材名称', '分类', '描述', '总库存', '可用库存', '状态'], rows)
+    ElMessage.success(`已导出 ${rows.length} 条器材`)
+  } catch (reason) {
+    ElMessage.error(errorMessage(reason))
+  } finally {
+    exporting.value = false
+  }
 }
 
 let searchTimer: number | undefined
@@ -262,10 +305,13 @@ onMounted(() => {
         <h1>器材管理</h1>
         <p>点击任意一行编辑；库存和启停可以直接在列表里调整</p>
       </div>
-      <el-button type="primary" @click="openCreate">
-        <el-icon><Plus /></el-icon>
-        <span>新增器材</span>
-      </el-button>
+      <div class="head-actions">
+        <el-button :loading="exporting" @click="exportCsv">导出 CSV</el-button>
+        <el-button type="primary" @click="openCreate">
+          <el-icon><Plus /></el-icon>
+          <span>新增器材</span>
+        </el-button>
+      </div>
     </div>
 
     <el-card shadow="never">
@@ -425,6 +471,13 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .filter-panel {
   display: flex;
   flex-wrap: wrap;
