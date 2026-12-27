@@ -47,6 +47,10 @@ watch(content, () => {
   dialogError.value = ''
 })
 
+watch(range, () => {
+  dialogError.value = ''
+})
+
 async function exportData() {
   if (exporting.value) return
   exporting.value = true
@@ -58,6 +62,7 @@ async function exportData() {
     if (content.value === 'detail') {
       const scope = props.scopeChosen ? props.scope : 'all'
       const orders: OrderSummary[] = []
+      let expectedTotal = 0
       let page = 1
       const pageSize = 50
       while (true) {
@@ -65,9 +70,14 @@ async function exportData() {
           params: { page, pageSize, scope, ...rangeParams },
         })
         const result = data.data
+        expectedTotal = result.total
         orders.push(...result.list)
         if (orders.length >= result.total || result.list.length === 0 || page >= 200) break
         page += 1
+      }
+      if (orders.length < expectedTotal) {
+        dialogError.value = '符合条件的订单过多，请缩小时间范围后分批导出'
+        return
       }
       const rows = buildBorrowDetailRows(orders)
       if (!rows.length) {
@@ -78,6 +88,7 @@ async function exportData() {
       ElMessage.success(`已导出 ${rows.length} 条器材明细（${orders.length} 个订单）`)
     } else {
       const records: ReturnRecordItem[] = []
+      let expectedTotal = 0
       let page = 1
       const pageSize = 100
       while (true) {
@@ -85,9 +96,14 @@ async function exportData() {
           params: { page, pageSize, ...rangeParams },
         })
         const result = data.data
+        expectedTotal = result.total
         records.push(...result.list)
         if (records.length >= result.total || result.list.length === 0 || page >= 200) break
         page += 1
+      }
+      if (records.length < expectedTotal) {
+        dialogError.value = '符合条件的归还流水过多，请缩小时间范围后分批导出'
+        return
       }
       const rows = buildReturnRecordRows(records)
       if (!rows.length) {
