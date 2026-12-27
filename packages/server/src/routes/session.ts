@@ -7,6 +7,7 @@ import type { AuthenticatedRequest } from '../auth/require-auth.js';
 
 const router: Router = Router();
 
+const DUMMY_PASSWORD_HASH = 'scrypt$f3ab2e1388c9b7dccbd0112fdb85bd5c$45f3819b6848d75013e8556c5b0a5c8ac3225b44f86579c21244ed77845dc473fac8c10a3b479393da78cfd4d17ab6175f6c0522032ec62c616f334d195380c8';
 
 router.post('/', async (req: Request, res: Response) => {
   const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
@@ -16,8 +17,14 @@ router.post('/', async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: '请输入用户名和密码', data: null });
     return;
   }
+  if (username.length > 50 || password.length > 100) {
+    res.status(401).json({ code: 401, msg: '用户名或密码错误', data: null });
+    return;
+  }
+
   const user = await prisma.user.findUnique({ where: { username } });
-  if (!user || user.status !== 1 || !(await verifyPassword(password, user.password_hash))) {
+  const passwordOk = await verifyPassword(password, user?.password_hash ?? DUMMY_PASSWORD_HASH);
+  if (!user || user.status !== 1 || !passwordOk) {
     res.status(401).json({ code: 401, msg: '用户名或密码错误', data: null });
     return;
   }
