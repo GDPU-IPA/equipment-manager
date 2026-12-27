@@ -125,6 +125,12 @@ router.patch('/me', async (req: Request, res: Response) => {
   const baseProfile = existing.profile && typeof existing.profile === 'object' && !Array.isArray(existing.profile)
     ? existing.profile as Record<string, unknown>
     : {};
+  const nextEmail = typeof email === 'string'
+    ? email.trim()
+    : (typeof baseProfile.email === 'string' ? baseProfile.email : '');
+  const nextPhone = typeof phone === 'string'
+    ? phone.trim()
+    : (typeof baseProfile.phone === 'string' ? baseProfile.phone : '');
 
   try {
     const user = await prisma.user.update({
@@ -134,8 +140,8 @@ router.patch('/me', async (req: Request, res: Response) => {
         profile: {
           ...baseProfile,
           name: normalizedName,
-          email: typeof email === 'string' ? email.trim() : '',
-          phone: typeof phone === 'string' ? phone.trim() : '',
+          email: nextEmail,
+          phone: nextPhone,
         } as Prisma.InputJsonValue,
       },
       select: userSelect,
