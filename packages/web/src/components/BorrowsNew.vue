@@ -227,7 +227,8 @@ async function submitBorrow() {
     ElMessage.success(`借用申请已提交（共 ${count} 件），等待管理员审批`)
   } catch (reason) {
     submitError.value = errorMessage(reason)
-    await Promise.all([refreshCartAvailability(), loadItems(true)])
+    await refreshCartAvailability()
+    await loadItems(true)
   } finally {
     submitting.value = false
   }
