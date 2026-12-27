@@ -6,10 +6,9 @@ import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
 import { hashPassword, isStrongPassword, passwordRule, verifyPassword } from '../auth/password.js';
+import { INT4_MAX, parseId, parsePagination } from './http.js';
 
 const router: Router = Router();
-
-const INT4_MAX = 2147483647;
 
 const userSelect = {
   id: true,
@@ -29,11 +28,6 @@ function isProfile(value: unknown): value is Record<string, string> {
   return typeof profile.name === 'string'
     && profile.name.trim().length > 0
     && Object.values(profile).every((field) => typeof field === 'string');
-}
-
-function parseId(value: unknown): number | null {
-  const id = Number(value);
-  return Number.isInteger(id) && id > 0 && id <= INT4_MAX ? id : null;
 }
 
 export async function registerUser(req: Request, res: Response) {
@@ -283,8 +277,7 @@ router.patch('/:id/profile', requireAdmin, async (req: Request, res: Response) =
 });
 
 router.get('/', requireAdmin, async (req: Request, res: Response) => {
-  const page = Math.min(Math.max(Math.floor(Number(req.query.page)) || 1, 1), 1_000_000);
-  const pageSize = Math.min(Math.max(Math.floor(Number(req.query.pageSize)) || 20, 1), 100);
+  const { page, pageSize } = parsePagination(req.query, 20, 100);
 
   const role = typeof req.query.role === 'string' ? req.query.role.trim() : '';
   const rawStatus = req.query.status;

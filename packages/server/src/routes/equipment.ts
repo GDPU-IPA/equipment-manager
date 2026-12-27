@@ -4,15 +4,9 @@ import { Prisma as PrismaClient } from '@prisma/client';
 import type { Prisma } from '../db.js';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
+import { INT4_MAX, parseId, parsePagination } from './http.js';
 
 const router: Router = Router();
-
-const INT4_MAX = 2147483647;
-
-const parseId = (raw: unknown): number | null => {
-    const id = Number(raw);
-    return Number.isInteger(id) && id > 0 && id <= INT4_MAX ? id : null;
-};
 
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
@@ -57,8 +51,7 @@ const itemSelect = {
 
 // GET /api/equipments?page=1&pageSize=20&name=万用表&category_id=5
 router.get('/', async (req: Request, res: Response) => {
-    const page = Math.min(Math.max(Math.floor(Number(req.query.page)) || 1, 1), 1_000_000);
-    const pageSize = Math.min(Math.max(Math.floor(Number(req.query.pageSize)) || 20, 1), 100);
+    const { page, pageSize } = parsePagination(req.query, 20, 100);
 
     const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
     const rawCategoryId = req.query.category_id;

@@ -5,10 +5,9 @@ import type { Prisma as PrismaTypes } from '../db.js';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
+import { INT4_MAX, parseId } from './http.js';
 
 const router: Router = express.Router();
-
-const INT4_MAX = 2147483647;
 
 const categorySelect = {
   id: true,
@@ -18,11 +17,6 @@ const categorySelect = {
   icon: true,
   status: true,
 } satisfies PrismaTypes.ItemCategorySelect;
-
-const parseId = (raw: unknown): number | null => {
-  const id = Number(raw);
-  return Number.isInteger(id) && id > 0 && id <= INT4_MAX ? id : null;
-};
 
 async function validateParent(parentId: number, categoryId?: number): Promise<boolean> {
   if (parentId === 0) return true;

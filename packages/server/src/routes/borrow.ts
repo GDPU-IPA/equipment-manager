@@ -4,29 +4,13 @@ import type { Prisma as PrismaTypes } from '../db.js';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
-import { BorrowOperationError, lineStatus, orderStatus } from './borrow-state.js';
+import { BorrowOperationError, lineStatus, orderStatus, sendBorrowError } from './borrow-state.js';
+import { INT4_MAX, parseId, parsePagination } from './http.js';
 
 const router: Router = express.Router();
 
-const INT4_MAX = 2147483647;
-
-const parseId = (raw: unknown): number | null => {
-  const id = Number(raw);
-  return Number.isInteger(id) && id > 0 && id <= INT4_MAX ? id : null;
-};
-
 function currentUserId(req: Request): number {
   return Number((req as AuthenticatedRequest).user.sub);
-}
-
-function sendOperationError(res: Response, error: unknown): boolean {
-  if (!(error instanceof BorrowOperationError)) return false;
-  res.status(error.statusCode).json({
-    code: error.responseCode,
-    msg: error.message,
-    data: null,
-  });
-  return true;
 }
 
 function validateItemList(items: unknown): items is Array<{ item_id: number; borrow_qty: number }> {
@@ -62,8 +46,7 @@ function validateReturns(returns: unknown): returns is Array<{
 
 // GET /api/borrows?page=1&pageSize=20&status=1
 router.get('/', async (req: Request, res: Response) => {
-  const page = Math.min(Math.max(Math.floor(Number(req.query.page)) || 1, 1), 1_000_000);
-  const pageSize = Math.min(Math.max(Math.floor(Number(req.query.pageSize)) || 20, 1), 100);
+  const { page, pageSize } = parsePagination(req.query, 20, 100);
   const rawStatus = req.query.status;
   const status = rawStatus === undefined || rawStatus === '' ? null : Number(rawStatus);
   if (status !== null && ![0, 1, 2, 3, 4].includes(status)) {
@@ -153,8 +136,7 @@ const BORROW_SCOPE_STATUS: Record<string, number[] | null> = {
 };
 
 router.get('/orders', async (req: Request, res: Response) => {
-  const page = Math.min(Math.max(Math.floor(Number(req.query.page)) || 1, 1), 1_000_000);
-  const pageSize = Math.min(Math.max(Math.floor(Number(req.query.pageSize)) || 10, 1), 50);
+  const { page, pageSize } = parsePagination(req.query, 10, 50);
   const requestedScope = typeof req.query.scope === 'string' ? req.query.scope : '';
   if (requestedScope && !(requestedScope in BORROW_SCOPE_STATUS)) {
     res.status(400).json({ code: 400, msg: 'invalid_borrow_scope', data: null });
@@ -379,7 +361,7 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
     });
     res.json({ code: 200, msg: 'success', data: updated });
   } catch (error) {
-    if (sendOperationError(res, error)) return;
+    if (sendBorrowError(res, error)) return;
     throw error;
   }
 });
@@ -507,7 +489,7 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
     });
     res.json({ code: 200, msg: 'success', data: result });
   } catch (error) {
-    if (sendOperationError(res, error)) return;
+    if (sendBorrowError(res, error)) return;
     throw error;
   }
 });

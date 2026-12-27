@@ -3,16 +3,10 @@ import type { Request, Response } from 'express';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
-import { BorrowOperationError, lineStatus, orderStatus } from './borrow-state.js';
+import { BorrowOperationError, lineStatus, orderStatus, sendBorrowError } from './borrow-state.js';
+import { parseId } from './http.js';
 
 const router: Router = Router();
-
-const INT4_MAX = 2147483647;
-
-const parseId = (raw: unknown): number | null => {
-  const id = Number(raw);
-  return Number.isInteger(id) && id > 0 && id <= INT4_MAX ? id : null;
-};
 
 router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
   const id = parseId(req.params.id);
@@ -95,10 +89,7 @@ router.post('/:id/void', requireAdmin, async (req: Request, res: Response) => {
     });
     res.json({ code: 200, msg: 'success', data: result });
   } catch (error) {
-    if (error instanceof BorrowOperationError) {
-      res.status(error.statusCode).json({ code: error.responseCode, msg: error.message, data: null });
-      return;
-    }
+    if (sendBorrowError(res, error)) return;
     throw error;
   }
 });

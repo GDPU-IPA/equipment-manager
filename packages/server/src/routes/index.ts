@@ -17,7 +17,6 @@ apiRouter.use('/borrows', borrowRouter);
 apiRouter.use('/return-records', returnRecordRouter);
 apiRouter.use('/equipments', equipmentRouter);
 apiRouter.use('/user', userRouter);
-apiRouter.use('/session', sessionRouter);
 apiRouter.post('/sessions/current', logoutCurrentSession);
 
 export default apiRouter;

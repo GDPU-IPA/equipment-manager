@@ -1,3 +1,6 @@
+import type { Response } from 'express';
+import { sendError } from './http.js';
+
 export interface BorrowLineState {
   borrow_qty: number;
   returned_qty: number;
@@ -22,4 +25,10 @@ export class BorrowOperationError extends Error {
   ) {
     super(message);
   }
+}
+
+export function sendBorrowError(res: Response, error: unknown): boolean {
+  if (!(error instanceof BorrowOperationError)) return false;
+  sendError(res, error.statusCode, error.message);
+  return true;
 }
