@@ -133,8 +133,10 @@ export function dueAfterDays(days: number) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
-export function disablePastDate(date: Date) {
+export function disableInvalidDueDate(date: Date) {
   const today = new Date()
   today.setHours(0, 0, 0, 0)
-  return date.getTime() < today.getTime()
+  const max = new Date()
+  max.setFullYear(max.getFullYear() + 10)
+  return date.getTime() < today.getTime() || date.getTime() > max.getTime()
 }

@@ -94,6 +94,7 @@ const ERROR_TEXT: Record<string, string> = {
   invalid_request: '请求参数不合法',
   invalid_due_date: '应还时间格式不正确',
   due_date_cannot_be_in_the_past: '应还时间不能早于今天',
+  due_date_out_of_range: '应还时间不能超过 10 年后',
   due_date_is_required: '请选择应还时间',
   equipment_is_not_in_borrow: '该器材不在此订单中',
   return_quantity_exceeds_unreturned_quantity: '归还数量超过未归还数量',

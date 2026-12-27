@@ -14,7 +14,7 @@ export function fingerprintPassword(passwordHash: string): string {
 
 const revokedTokens = new Map<string, number>();
 
-function secret(): string {
+export function assertTokenSecret(): string {
   const value = process.env.JWT_SECRET;
   if (!value || Buffer.byteLength(value) < 32) {
     throw new Error('JWT_SECRET must be configured with at least 32 bytes');
@@ -36,7 +36,7 @@ export function signToken(userId: number, role: string, passwordHash: string): s
     pwd: fingerprintPassword(passwordHash),
   })).toString('base64url');
   const unsigned = `${header}.${payload}`;
-  const signature = createHmac('sha256', secret()).update(unsigned).digest('base64url');
+  const signature = createHmac('sha256', assertTokenSecret()).update(unsigned).digest('base64url');
   return `${unsigned}.${signature}`;
 }
 
@@ -53,7 +53,7 @@ export function verifyToken(token: string): SessionClaims | null {
     const header = JSON.parse(Buffer.from(headerPart, 'base64url').toString()) as { alg?: string };
     if (header.alg !== 'HS256') return null;
 
-    const expected = createHmac('sha256', secret()).update(`${headerPart}.${payloadPart}`).digest();
+    const expected = createHmac('sha256', assertTokenSecret()).update(`${headerPart}.${payloadPart}`).digest();
     const actual = Buffer.from(signaturePart, 'base64url');
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
 

@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Tickets } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
-import { dueAfterDays, disablePastDate, QUICK_DUES, type OrderSummary, type Scope } from '../order'
+import { dueAfterDays, disableInvalidDueDate, QUICK_DUES, type OrderSummary, type Scope } from '../order'
 import { useOrderList } from '../order-list'
 import OrderCard from './OrderCard.vue'
 import OrderDetailDrawer from './OrderDetailDrawer.vue'
@@ -187,7 +187,7 @@ onMounted(() => loadOrders())
               </div>
               <div class="approve-row">
                 <el-date-picker v-model="approveDue" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
-                  :disabled-date="disablePastDate" placeholder="选择应还时间" size="small" style="width: 210px"
+                  :disabled-date="disableInvalidDueDate" placeholder="选择应还时间" size="small" style="width: 210px"
                   @change="quickDueDays = null" />
                 <span class="approve-hint">通过后立即扣减库存</span>
                 <div class="approve-buttons">

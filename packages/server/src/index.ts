@@ -7,6 +7,9 @@ import cors from 'cors';
 import { Prisma } from '@prisma/client';
 import apiRouter from './routes/index.js';
 import { prisma } from './db.js';
+import { assertTokenSecret } from './auth/token.js';
+
+assertTokenSecret();
 
 const app = express();
 const PORT = process.env.PORT || 3000;

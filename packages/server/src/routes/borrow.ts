@@ -313,8 +313,14 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
     res.status(400).json({ code: 400, msg: 'invalid_due_date', data: null });
     return;
   }
+  const maxDueDate = new Date();
+  maxDueDate.setFullYear(maxDueDate.getFullYear() + 10);
   if (dueDate.getTime() < startOfToday.getTime()) {
     res.status(400).json({ code: 400, msg: 'due_date_cannot_be_in_the_past', data: null });
+    return;
+  }
+  if (dueDate.getTime() > maxDueDate.getTime()) {
+    res.status(400).json({ code: 400, msg: 'due_date_out_of_range', data: null });
     return;
   }
 
