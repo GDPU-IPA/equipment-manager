@@ -3,19 +3,10 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Refresh, Tickets } from '@element-plus/icons-vue'
-import { api, errorMessage, type ApiResponse } from '../api'
-import { dateStamp, downloadCsv } from '../csv'
-import {
-  dueAfterDays,
-  disableInvalidDueDate,
-  formatShort,
-  orderStatusText,
-  QUICK_DUES,
-  type OrderListData,
-  type OrderSummary,
-  type Scope,
-} from '../order'
+import { api, errorMessage } from '../api'
+import { dueAfterDays, disableInvalidDueDate, QUICK_DUES, type OrderSummary, type Scope } from '../order'
 import { useOrderList } from '../order-list'
+import ExportDetailDialog from './ExportDetailDialog.vue'
 import OrderCard from './OrderCard.vue'
 import OrderDetailDrawer from './OrderDetailDrawer.vue'
 import OrderTabs from './OrderTabs.vue'
@@ -127,52 +118,7 @@ async function onReturnSuccess() {
   await loadOrders(true)
 }
 
-const exporting = ref(false)
-async function exportCsv() {
-  if (exporting.value) return
-  exporting.value = true
-  try {
-    const rows: Array<Array<unknown>> = []
-    let exportPage = 1
-    const exportPageSize = 50
-    while (true) {
-      const { data } = await api.get<ApiResponse<OrderListData>>('/borrows/orders', {
-        params: {
-          page: exportPage,
-          pageSize: exportPageSize,
-          scope: scopeChosen.value ? scope.value : undefined,
-        },
-      })
-      rows.push(...data.data.list.map(order => [
-        order.id,
-        order.user_name,
-        order.username,
-        orderStatusText(order.status),
-        formatShort(order.submit_at),
-        formatShort(order.confirm_at),
-        formatShort(order.due_date),
-        order.items.map(line => `${line.item_name}×${line.borrow_qty}（已还${line.returned_qty}）`).join('；'),
-        order.remark || '',
-      ]))
-      if (rows.length >= data.data.total || data.data.list.length === 0) break
-      exportPage += 1
-    }
-    if (!rows.length) {
-      ElMessage.warning('当前筛选下没有可导出的借用记录')
-      return
-    }
-    downloadCsv(
-      `借用记录-${dateStamp()}.csv`,
-      ['订单号', '借用人', '学号/工号', '状态', '提交时间', '审批时间', '应还时间', '器材明细', '备注'],
-      rows,
-    )
-    ElMessage.success(`已导出 ${rows.length} 条借用记录`)
-  } catch (reason) {
-    ElMessage.error(errorMessage(reason))
-  } finally {
-    exporting.value = false
-  }
-}
+const exportVisible = ref(false)
 
 onMounted(() => loadOrders())
 </script>
@@ -189,7 +135,7 @@ onMounted(() => loadOrders())
           <el-icon><Tickets /></el-icon>
           <span>我的借用</span>
         </el-button>
-        <el-button :loading="exporting" @click="exportCsv">导出 CSV</el-button>
+        <el-button @click="exportVisible = true">导出明细</el-button>
         <el-button :loading="loading" @click="loadOrders()">
           <el-icon><Refresh /></el-icon>
           <span>刷新</span>
@@ -268,6 +214,7 @@ onMounted(() => loadOrders())
     <OrderDetailDrawer v-model="detailVisible" :order-id="detailOrderId" can-manage
       @changed="loadOrders(true)" />
     <ReturnDrawer v-model="returnVisible" :order-id="returnOrderId" @success="onReturnSuccess" />
+    <ExportDetailDialog v-model="exportVisible" :scope="scope" :scope-chosen="scopeChosen" />
   </div>
 </template>
 
