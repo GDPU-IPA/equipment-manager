@@ -5,12 +5,10 @@ import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
 import { BorrowOperationError, refreshOrderState, sendBorrowError } from './borrow-state.js';
-import { INT4_MAX, parseDateRange, parseId, parsePagination, profileName } from './http.js';
+import { INT4_MAX, escapeLike, parseDateRange, parseId, parsePagination, profileName } from './http.js';
 import { lockBorrowOrder, lockItem } from '../locks.js';
 
 const router: Router = Router();
-
-const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
 // GET /api/return-records?page=1&pageSize=50&start=2026-12-01&end=2026-12-27&q=关键字
 router.get('/', requireAdmin, async (req: Request, res: Response) => {

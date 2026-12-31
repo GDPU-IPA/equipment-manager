@@ -11,7 +11,7 @@ import {
   refreshOrderState,
   sendBorrowError,
 } from './borrow-state.js';
-import { INT4_MAX, parseDateRange, parseId, parsePagination, profileName } from './http.js';
+import { INT4_MAX, escapeLike, parseDateRange, parseId, parsePagination, profileName } from './http.js';
 import { lockBorrowOrder, lockItems } from '../locks.js';
 
 const router: Router = express.Router();
@@ -19,8 +19,6 @@ const router: Router = express.Router();
 function currentUserId(req: Request): number {
   return Number((req as AuthenticatedRequest).user.sub);
 }
-
-const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
 function validateItemList(items: unknown): items is Array<{ item_id: number; borrow_qty: number }> {
   if (!Array.isArray(items) || items.length === 0) return false;
