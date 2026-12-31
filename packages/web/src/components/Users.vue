@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { User as UserIcon } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
+import { formatShort, type OrderSummary } from '../order'
 import { isStrongPassword, passwordRule } from '../password'
 import { applyCurrentUser, currentUser, updateSessionToken } from '../session'
 import { displayNameOf, initialOf, isValidEmail, isValidPhone, profileField, profileRecord } from '../profile'
@@ -119,6 +120,37 @@ function handleSizeChange() {
   loadUsers()
 }
 
+async function activeLoanSummary(userId: number): Promise<{ qty: number; nearest: string | null } | null> {
+  try {
+    const orders: OrderSummary[] = []
+    let fetched = 0
+    let page = 1
+    while (true) {
+      const { data } = await api.get<ApiResponse<{ list: OrderSummary[]; total: number }>>('/borrows/orders', {
+        params: { scope: 'borrowed', page, pageSize: 50 },
+      })
+      const result = data.data
+      fetched += result.list.length
+      orders.push(...result.list)
+      if (fetched >= result.total || result.list.length === 0 || page >= 200) break
+      page += 1
+    }
+    let qty = 0
+    let nearest: string | null = null
+    for (const order of orders) {
+      if (order.user_id !== userId) continue
+      for (const line of order.items) {
+        const remaining = line.borrow_qty - line.returned_qty
+        if (remaining > 0) qty += remaining
+      }
+      if (order.due_date && (nearest === null || order.due_date < nearest)) nearest = order.due_date
+    }
+    return { qty, nearest }
+  } catch {
+    return null
+  }
+}
+
 async function toggleUserStatus(user: UserRecord): Promise<boolean> {
   if (rowBusy.value[user.id]) return false
   if (user.id === currentUser.value?.id) {
@@ -127,8 +159,12 @@ async function toggleUserStatus(user: UserRecord): Promise<boolean> {
   }
   const next = user.status === 1 ? 0 : 1
   if (next === 0) {
+    const summary = await activeLoanSummary(user.id)
+    const loanNote = summary && summary.qty > 0
+      ? `\n该用户还有 ${summary.qty} 件器材未归还（最近应还 ${summary.nearest ? formatShort(summary.nearest) : '未设置'}）。`
+      : ''
     try {
-      await ElMessageBox.confirm(`停用「${displayName(user)}（${user.username}）」后，该用户将无法登录。`, '停用用户', {
+      await ElMessageBox.confirm(`停用「${displayName(user)}（${user.username}）」后，该用户将无法登录。${loanNote}`, '停用用户', {
         confirmButtonText: '停用',
         cancelButtonText: '取消',
         type: 'warning',
