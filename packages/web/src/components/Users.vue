@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { User as UserIcon } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
+import { exportCategoriesCsv, exportEquipmentsCsv, exportUsersCsv } from '../base-export'
 import { isStrongPassword, passwordRule } from '../password'
 import { applyCurrentUser, currentUser, updateSessionToken } from '../session'
 import { displayNameOf, initialOf, isValidEmail, isValidPhone, profileField, profileRecord } from '../profile'
@@ -279,6 +280,26 @@ async function saveRole() {
 }
 
 onMounted(() => loadUsers())
+
+type BaseExportKind = 'categories' | 'equipments' | 'users'
+const exportingBase = ref<BaseExportKind | ''>('')
+async function runBaseExport(kind: BaseExportKind) {
+  if (exportingBase.value) return
+  exportingBase.value = kind
+  try {
+    const count = kind === 'categories'
+      ? await exportCategoriesCsv()
+      : kind === 'equipments'
+        ? await exportEquipmentsCsv()
+        : await exportUsersCsv()
+    if (!count) ElMessage.warning('没有可导出的数据')
+    else ElMessage.success(`已导出 ${count} 条`)
+  } catch (reason) {
+    ElMessage.error(errorMessage(reason))
+  } finally {
+    exportingBase.value = ''
+  }
+}
 </script>
 
 <template>
@@ -287,6 +308,14 @@ onMounted(() => loadUsers())
       <div>
         <h1>人员管理</h1>
         <p>查看成员资料，直接启停账号，或重置密码与调整类型</p>
+      </div>
+      <div class="head-actions">
+        <el-button size="small" :loading="exportingBase === 'categories'" :disabled="!!exportingBase && exportingBase !== 'categories'"
+          @click="runBaseExport('categories')">导出分类</el-button>
+        <el-button size="small" :loading="exportingBase === 'equipments'" :disabled="!!exportingBase && exportingBase !== 'equipments'"
+          @click="runBaseExport('equipments')">导出器材</el-button>
+        <el-button size="small" :loading="exportingBase === 'users'" :disabled="!!exportingBase && exportingBase !== 'users'"
+          @click="runBaseExport('users')">导出成员</el-button>
       </div>
     </div>
 
@@ -424,6 +453,13 @@ onMounted(() => loadUsers())
 </template>
 
 <style scoped>
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .user-filters {
   display: flex;
   flex-wrap: wrap;
