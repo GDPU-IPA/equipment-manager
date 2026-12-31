@@ -249,12 +249,15 @@ router.get('/orders', async (req: Request, res: Response) => {
   const userId = Number(user.sub);
   const userWhere: PrismaTypes.BorrowOrderWhereInput =
     user.role === 'admin' && !mineOnly ? {} : { user_id: userId };
-  const dateRangeWhere: PrismaTypes.BorrowOrderWhereInput = range.start || range.end
+  const rangeWhere = range.start || range.end
     ? {
-        [dateField === 'due' ? 'due_date' : 'submit_at']: {
-          ...(range.start ? { gte: range.start } : {}),
-          ...(range.end ? { lte: range.end } : {}),
-        },
+        ...(range.start ? { gte: range.start } : {}),
+        ...(range.end ? { lte: range.end } : {}),
+      }
+    : null;
+  const dateRangeWhere: PrismaTypes.BorrowOrderWhereInput = rangeWhere
+    ? {
+        [dateField === 'due' ? 'due_date' : 'submit_at']: rangeWhere,
       }
     : {};
   const scopedWhere: PrismaTypes.BorrowOrderWhereInput = {
@@ -266,7 +269,11 @@ router.get('/orders', async (req: Request, res: Response) => {
   const overdueWhere: PrismaTypes.BorrowOrderWhereInput = {
     ...scopedWhere,
     status: { in: [1, 2] },
-    due_date: { lt: now },
+    // date_field=due 时 scopedWhere 已带 due_date 范围，这里合并而不是覆盖，避免逾期口径丢掉日期筛选
+    due_date: {
+      ...(dateField === 'due' && rangeWhere ? rangeWhere : {}),
+      lt: now,
+    },
   };
 
   const [grouped, overdueTotal] = await Promise.all([

@@ -24,7 +24,9 @@ const avatarHue = computed(() => ((Number(props.order.user_id) || 0) * 47 + 210)
 const returnInfo = computed(() => returnInfoText(props.order))
 const returnLate = computed(() => isLateReturn(props.order.due_date, props.order.last_return_at))
 const overdue = computed(() => isOrderOverdue(props.order))
-const dueHint = computed(() => props.order.status === 1 ? remainingHint(props.order.due_date) : '')
+const dueHint = computed(() => (
+  props.order.status === 1 || props.order.status === 2 ? remainingHint(props.order.due_date) : ''
+))
 const tone = computed(() => {
   const status = props.order.status
   if (status === 0) return 'pending'
