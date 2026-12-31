@@ -226,8 +226,9 @@
 | 字段 | 类型 | 说明 | 示例 |
 | :--- | :--- | :--- | :--- |
 | id | int | 订单ID | 1001 |
-| user_info | object | 借用人信息 (含 username, profile.name) | `{ "username": "20230001", "name": "张三" }` |
-| admin_info | object | 审批管理员信息 (若已审批) | `{ "username": "admin01", "name": "李四" }` |
+| user_info | object | 借用人信息，仅含 `username` 与资料姓名 `name`（不返回完整 profile） | `{ "username": "20230001", "name": "张三" }` |
+| admin_info | object | 审批管理员信息（若已审批），仅含 `username` 与 `name` | `{ "username": "admin01", "name": "李四" }` |
+| user_id | int | 借用人用户 ID | 12 |
 | submit_at | string | 提交申请时间 | "2026-09-20 10:00:00.000000" |
 | confirm_at | string | 审批时间 (未审批则为 null) | "2026-09-20 14:30:00.000000" |
 | due_date | string \| null | 应还时间（未指定时为 null，不计入逾期） | "2026-10-01 18:00:00.000000" |

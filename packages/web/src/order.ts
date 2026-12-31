@@ -66,8 +66,8 @@ export interface OrderDetail {
     is_void: number
     void_reason: string | null
     return_at: string
-    admin?: { id: number; username: string } | null
-    voided_by?: { id: number; username: string } | null
+    admin?: { username: string } | null
+    voided_by?: { username: string } | null
   }>
 }
 

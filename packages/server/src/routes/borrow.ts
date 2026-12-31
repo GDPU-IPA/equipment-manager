@@ -359,27 +359,47 @@ router.get('/:id', async (req: Request, res: Response) => {
     code: 200,
     msg: 'success',
     data: {
-      ...borrow,
+      id: borrow.id,
+      user_id: borrow.user_id,
+      status: borrow.status,
+      submit_at: borrow.submit_at,
+      confirm_at: borrow.confirm_at,
+      due_date: borrow.due_date,
+      remark: borrow.remark,
       user_info: {
-        ...borrow.user,
+        username: borrow.user.username,
         name: profileName(borrow.user.profile) || null,
       },
       admin_info: borrow.admin ? {
-        ...borrow.admin,
+        username: borrow.admin.username,
         name: profileName(borrow.admin.profile) || null,
       } : null,
-      items: borrow.order_items.map(({ item, ...line }) => {
-        const status = lineStatus(line, damagedItemIds.has(item.id));
+      items: borrow.order_items.map((line) => {
+        const status = lineStatus(line, damagedItemIds.has(line.item_id));
         return {
-          ...line,
-          item_id: item.id,
-          item_name: item.name,
-          available_stock: item.available_stock,
-          total_stock: item.total_stock,
+          id: line.id,
+          item_id: line.item.id,
+          item_name: line.item.name,
+          borrow_qty: line.borrow_qty,
+          returned_qty: line.returned_qty,
+          available_stock: line.item.available_stock,
+          total_stock: line.item.total_stock,
           status,
           status_text: LINE_STATUS_TEXT[status],
         };
       }),
+      return_records: borrow.return_records.map((record) => ({
+        id: record.id,
+        item_id: record.item_id,
+        return_qty: record.return_qty,
+        item_condition: record.item_condition,
+        remark: record.remark,
+        is_void: record.is_void,
+        void_reason: record.void_reason,
+        return_at: record.return_at,
+        admin: record.admin ? { username: record.admin.username } : null,
+        voided_by: record.voided_by ? { username: record.voided_by.username } : null,
+      })),
     },
   });
 });
