@@ -35,12 +35,9 @@ const monthly = ref({
   borrowQty: 0,
   topItems: [] as Array<{ item_id: number; name: string; qty: number }>,
 })
-const monthRange = (() => {
-  const today = new Date()
-  const start = new Date(today.getFullYear(), today.getMonth(), 1)
-  return { start: formatDateValue(start), end: formatDateValue(today) }
-})()
-const monthRangeLabel = `${monthRange.start} 至 ${monthRange.end}`
+const monthRange = ref({ start: '', end: '' })
+const monthRangeLabel = computed(() =>
+  monthRange.value.start ? `${monthRange.value.start} 至 ${monthRange.value.end}` : '')
 
 const isAdmin = computed(() => currentUser.value?.role === 'admin')
 const visibleCounts = computed(() => isAdmin.value ? approvalCounts.value : ownCounts.value)
@@ -127,6 +124,9 @@ async function loadMonthly() {
   monthlyLoading.value = true
   monthlyError.value = ''
   try {
+    const today = new Date()
+    const start = new Date(today.getFullYear(), today.getMonth(), 1)
+    monthRange.value = { start: formatDateValue(start), end: formatDateValue(today) }
     const orders: OrderSummary[] = []
     let expected = 0
     let page = 1
@@ -136,8 +136,8 @@ async function loadMonthly() {
           page,
           pageSize: 50,
           scope: 'all',
-          start: monthRange.start,
-          end: monthRange.end,
+          start: monthRange.value.start,
+          end: monthRange.value.end,
           ...(isAdmin.value ? {} : { mine: '1' }),
         },
       })
