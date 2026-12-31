@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Search, ShoppingCart, CircleCheckFilled } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
+import { takeBorrowDraft } from '../borrow-draft'
 import { currentUser } from '../session'
 import { flattenCategoryTree } from '../categories'
 
@@ -247,9 +248,20 @@ function viewMyBorrows() {
   router.push('/my-borrows')
 }
 
+function restoreDraft() {
+  const userId = currentUser.value?.id
+  if (!userId) return
+  const draft = takeBorrowDraft(userId)
+  if (!draft || !draft.items.length) return
+  cart.value = draft.items.map(line => ({ ...line }))
+  remark.value = draft.remark
+  void refreshCartAvailability()
+}
+
 onMounted(() => {
   loadCategories()
   loadItems()
+  restoreDraft()
 })
 </script>
 
