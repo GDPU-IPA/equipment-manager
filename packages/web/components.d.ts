@@ -46,6 +46,7 @@ declare module 'vue' {
     ElTooltip: typeof import('element-plus/es')['ElTooltip']
     ExportDetailDialog: typeof import('./src/components/ExportDetailDialog.vue')['default']
     Items: typeof import('./src/components/Items.vue')['default']
+    KeywordFilter: typeof import('./src/components/KeywordFilter.vue')['default']
     Login: typeof import('./src/components/Login.vue')['default']
     MyBorrows: typeof import('./src/components/MyBorrows.vue')['default']
     OrderCard: typeof import('./src/components/OrderCard.vue')['default']
