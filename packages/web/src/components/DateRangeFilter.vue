@@ -1,11 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { QUICK_DATE_RANGES, quickDateRange, sameDateRange, type DateRangeValue } from '../date-range'
+import type { OrderDateField } from '../order'
 
-const props = withDefaults(defineProps<{ modelValue: DateRangeValue; label?: string }>(), {
+const props = withDefaults(defineProps<{ modelValue: DateRangeValue; label?: string; field?: OrderDateField }>(), {
   label: '提交时间',
 })
-const emit = defineEmits<{ (e: 'update:modelValue', value: DateRangeValue): void }>()
+const emit = defineEmits<{
+  (e: 'update:modelValue', value: DateRangeValue): void
+  (e: 'update:field', value: OrderDateField): void
+}>()
+
+const FIELD_OPTIONS: Array<{ key: OrderDateField; label: string }> = [
+  { key: 'submit', label: '提交时间' },
+  { key: 'due', label: '应还时间' },
+]
 
 const value = computed({
   get: () => props.modelValue,
@@ -34,8 +43,13 @@ function pick(key: string) {
 
 <template>
   <div class="time-filter">
-    <span class="time-label">{{ label }}</span>
-    <div class="quick-ranges" role="group" :aria-label="`${label}范围`">
+    <div v-if="field" class="field-switch" role="group" aria-label="时间筛选口径">
+      <button v-for="option in FIELD_OPTIONS" :key="option.key" type="button" class="field-option"
+        :class="{ active: field === option.key }" :aria-pressed="field === option.key"
+        @click="emit('update:field', option.key)">{{ option.label }}</button>
+    </div>
+    <span v-else class="time-label">{{ label }}</span>
+    <div class="quick-ranges" role="group" :aria-label="`${field ? (field === 'due' ? '应还时间' : '提交时间') : label}范围`">
       <button v-for="item in QUICK_DATE_RANGES" :key="item.key" type="button" class="time-chip"
         :class="{ active: activeQuick === item.key }" @click="pick(item.key)">{{ item.label }}</button>
     </div>
@@ -57,6 +71,38 @@ function pick(key: string) {
 .time-label {
   font-size: 12px;
   color: var(--app-muted);
+}
+
+.field-switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--app-border-strong);
+  border-radius: 8px;
+  background: var(--app-surface-muted);
+}
+
+.field-option {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.field-option:hover {
+  color: var(--app-text-secondary);
+}
+
+.field-option.active {
+  background: var(--app-surface);
+  color: var(--app-primary);
+  font-weight: 600;
+  box-shadow: var(--app-shadow-sm);
 }
 
 .quick-ranges {

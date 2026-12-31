@@ -11,7 +11,7 @@ import {
   buildReturnRecordRows,
   type ReturnRecordItem,
 } from '../export'
-import { SCOPES, type OrderListData, type OrderSummary, type Scope } from '../order'
+import { SCOPES, type OrderDateField, type OrderListData, type OrderSummary, type Scope } from '../order'
 import DateRangeFilter from './DateRangeFilter.vue'
 import KeywordFilter from './KeywordFilter.vue'
 
@@ -27,6 +27,7 @@ const open = computed({
 
 const content = ref<ExportKind>('detail')
 const range = ref<DateRangeValue>(null)
+const dateField = ref<OrderDateField>('submit')
 const keyword = ref('')
 const exporting = ref(false)
 const dialogError = ref('')
@@ -41,6 +42,7 @@ watch(() => props.modelValue, (isOpen) => {
   if (isOpen) {
     content.value = 'detail'
     range.value = null
+    dateField.value = 'submit'
     keyword.value = ''
     dialogError.value = ''
   }
@@ -71,7 +73,10 @@ async function exportData() {
       const pageSize = 50
       while (true) {
         const { data } = await api.get<ApiResponse<OrderListData>>('/borrows/orders', {
-          params: { page, pageSize, scope, ...rangeParams, ...searchParams },
+          params: {
+            page, pageSize, scope, ...rangeParams, ...searchParams,
+            ...(dateField.value !== 'submit' ? { date_field: dateField.value } : {}),
+          },
         })
         const result = data.data
         expectedTotal = result.total
@@ -139,10 +144,11 @@ async function exportData() {
       </div>
       <p class="export-note">
         {{ content === 'detail'
-          ? '每行导出一件器材，包含订单、借用人、借用与归还数量；时间按订单提交时间筛选。'
+          ? '每行导出一件器材，包含订单、借用人、借用与归还数量；时间可按提交时间或应还时间筛选。'
           : '每行导出一条归还流水，包含订单、借用人、器材、归还数量、状况与作废信息；时间按归还时间筛选。' }}
       </p>
-      <DateRangeFilter v-model="range" :label="content === 'detail' ? '提交时间' : '归还时间'" />
+      <DateRangeFilter v-model="range" :label="content === 'detail' ? '提交时间' : '归还时间'"
+        :field="content === 'detail' ? dateField : undefined" @update:field="next => (dateField = next)" />
       <KeywordFilter v-model="keyword" :label="content === 'detail' ? '订单搜索' : '流水搜索'" />
       <p class="export-scope">导出范围：{{ scopeLabel }}</p>
       <el-alert v-if="dialogError" :title="dialogError" type="error" show-icon :closable="false" />

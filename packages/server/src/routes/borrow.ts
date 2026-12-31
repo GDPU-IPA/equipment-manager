@@ -208,6 +208,13 @@ router.get('/orders', async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: 'invalid_borrow_scope', data: null });
     return;
   }
+  const dateFieldParam = req.query.date_field;
+  if (dateFieldParam !== undefined
+    && (typeof dateFieldParam !== 'string' || (dateFieldParam !== 'submit' && dateFieldParam !== 'due'))) {
+    res.status(400).json({ code: 400, msg: 'invalid_date_field', data: null });
+    return;
+  }
+  const dateField: 'submit' | 'due' = dateFieldParam === 'due' ? 'due' : 'submit';
   const range = parseDateRange(req.query);
   if (!range.ok) {
     res.status(400).json({ code: 400, msg: range.error, data: null });
@@ -242,17 +249,18 @@ router.get('/orders', async (req: Request, res: Response) => {
   const userId = Number(user.sub);
   const userWhere: PrismaTypes.BorrowOrderWhereInput =
     user.role === 'admin' && !mineOnly ? {} : { user_id: userId };
+  const dateRangeWhere: PrismaTypes.BorrowOrderWhereInput = range.start || range.end
+    ? {
+        [dateField === 'due' ? 'due_date' : 'submit_at']: {
+          ...(range.start ? { gte: range.start } : {}),
+          ...(range.end ? { lte: range.end } : {}),
+        },
+      }
+    : {};
   const scopedWhere: PrismaTypes.BorrowOrderWhereInput = {
     ...userWhere,
     ...searchWhere,
-    ...(range.start || range.end
-      ? {
-          submit_at: {
-            ...(range.start ? { gte: range.start } : {}),
-            ...(range.end ? { lte: range.end } : {}),
-          },
-        }
-      : {}),
+    ...dateRangeWhere,
   };
   const now = await dbNow();
   const overdueWhere: PrismaTypes.BorrowOrderWhereInput = {
@@ -298,7 +306,9 @@ router.get('/orders', async (req: Request, res: Response) => {
         ? [{ submit_at: 'asc' }, { id: 'asc' }]
         : scope === 'overdue'
           ? [{ due_date: 'asc' }, { id: 'asc' }]
-          : [{ submit_at: 'desc' }, { id: 'desc' }],
+          : dateField === 'due'
+            ? [{ due_date: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }]
+            : [{ submit_at: 'desc' }, { id: 'desc' }],
       include: {
         user: { select: { username: true, profile: true } },
         order_items: {

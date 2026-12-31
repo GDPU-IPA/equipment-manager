@@ -7,7 +7,7 @@ import {
   isOrderOverdue,
   overdueText,
   relativeTime,
-  returnTimingText,
+  returnInfoText,
   statusTagType,
   orderStatusText,
   type OrderSummary,
@@ -19,18 +19,9 @@ const props = withDefaults(defineProps<{ order: OrderSummary; showUser?: boolean
 
 const initial = computed(() => props.order.user_name.slice(0, 1).toUpperCase())
 const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
-
-// 结清订单补上实际归还时间与时机，避免只看到应还时间造成“未到期/已逾期却已结清”的误读
-const returnInfo = computed(() => {
-  const { status, due_date, last_return_at } = props.order
-  if (!last_return_at) return ''
-  if (status === 3) {
-    const timing = returnTimingText(due_date, last_return_at)
-    return `已于 ${formatShort(last_return_at)} 归还${timing ? `（${timing}）` : ''}`
-  }
-  if (status === 2) return `最近归还 ${formatShort(last_return_at)}`
-  return ''
-})
+// 按 user_id 生成固定色相，避免多账号共用同一个首字母时完全无法区分
+const avatarHue = computed(() => ((Number(props.order.user_id) || 0) * 47 + 210) % 360)
+const returnInfo = computed(() => returnInfoText(props.order))
 const returnLate = computed(() => isLateReturn(props.order.due_date, props.order.last_return_at))
 </script>
 
@@ -38,14 +29,14 @@ const returnLate = computed(() => isLateReturn(props.order.due_date, props.order
   <article class="order-card">
     <header class="order-head">
       <div class="order-who">
-        <span v-if="showUser" class="avatar">{{ initial }}</span>
+        <span v-if="showUser" class="avatar" :style="{ '--avatar-hue': avatarHue }">{{ initial }}</span>
         <div class="who-text">
           <template v-if="showUser">
             <strong>
               {{ order.user_name }}
               <el-tag v-if="isOwn" size="small" round effect="plain" class="mine-tag">我的申请</el-tag>
             </strong>
-            <span :title="formatShort(order.submit_at)">#{{ order.id }} · {{ relativeTime(order.submit_at) }}提交</span>
+            <span :title="formatShort(order.submit_at)">{{ order.username }} · #{{ order.id }} · {{ relativeTime(order.submit_at) }}提交</span>
           </template>
           <template v-else>
             <strong>订单 #{{ order.id }}</strong>
@@ -80,8 +71,6 @@ const returnLate = computed(() => isLateReturn(props.order.due_date, props.order
         <slot name="actions" />
       </div>
     </footer>
-
-    <slot name="extra" />
   </article>
 </template>
 
@@ -121,14 +110,19 @@ const returnLate = computed(() => isLateReturn(props.order.due_date, props.order
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: var(--app-primary-soft);
-  color: var(--app-primary);
+  background: hsl(var(--avatar-hue, 220) 45% 45% / 0.16);
+  color: hsl(var(--avatar-hue, 220) 45% 32%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 14px;
   font-weight: 600;
   flex-shrink: 0;
+}
+
+:global(:root.dark) .avatar {
+  background: hsl(var(--avatar-hue, 220) 50% 62% / 0.2);
+  color: hsl(var(--avatar-hue, 220) 60% 78%);
 }
 
 .who-text {
