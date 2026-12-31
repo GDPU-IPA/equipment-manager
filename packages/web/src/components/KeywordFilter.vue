@@ -11,7 +11,7 @@ const emit = defineEmits<{ (e: 'update:modelValue', value: string): void }>()
 <template>
   <div class="keyword-filter">
     <span class="keyword-label">{{ label }}</span>
-    <el-input :model-value="modelValue" clearable :placeholder="placeholder" maxlength="50" size="small"
+    <el-input :model-value="modelValue" clearable :placeholder="placeholder" maxlength="50"
       class="keyword-input" @update:model-value="emit('update:modelValue', $event)">
       <template #prefix><el-icon><Search /></el-icon></template>
     </el-input>

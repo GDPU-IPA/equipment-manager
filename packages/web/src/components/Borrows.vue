@@ -14,7 +14,6 @@ import {
   returnInfoText,
   returnTimingText,
   SCOPES,
-  statusTagType,
   type OrderSummary,
   type Scope,
 } from '../order'
@@ -87,6 +86,21 @@ function itemsSummary(order: OrderSummary) {
 function itemsTitle(order: OrderSummary) {
   const base = order.items.map(line => `${line.item_name} ×${line.borrow_qty}`).join('、')
   return order.remark ? `${base}；备注：${order.remark}` : base
+}
+
+// 只有多件器材或带备注时才需要第二行说明，避免每行重复“共 1 种 · 1 件”
+function itemsMeta(order: OrderSummary) {
+  const parts: string[] = []
+  if (order.items.length > 1) parts.push(`共 ${order.items.length} 种 · ${totalQty(order)} 件`)
+  if (order.remark) parts.push(`备注：${order.remark}`)
+  return parts.join(' · ')
+}
+
+function statusTone(status: number) {
+  if (status === 0) return 'pending'
+  if (status === 1 || status === 2) return 'active'
+  if (status === 3) return 'done'
+  return 'cancelled'
 }
 
 function totalQty(order: OrderSummary) {
@@ -307,10 +321,10 @@ onMounted(() => {
           <el-table-column label="借用人" min-width="168">
             <template #default="{ row }">
               <div class="who-cell">
-                <strong class="who-name">
-                  {{ row.user_name }}
-                  <el-tag v-if="isOwn(row)" size="small" round effect="plain">我的申请</el-tag>
-                </strong>
+                <span class="who-line">
+                  <strong class="who-name">{{ row.user_name }}</strong>
+                  <span v-if="isOwn(row)" class="self-mark">我的申请</span>
+                </span>
                 <span class="who-sub">{{ row.username }} · #{{ row.id }}</span>
               </div>
             </template>
@@ -319,44 +333,44 @@ onMounted(() => {
             <template #default="{ row }">
               <div class="items-cell" :title="itemsTitle(row)">
                 <span class="items-text">{{ itemsSummary(row) }}</span>
-                <span class="items-sub">
-                  共 {{ row.items.length }} 种 · {{ totalQty(row) }} 件<template v-if="row.remark"> · 备注：{{ row.remark }}</template>
-                </span>
+                <span v-if="itemsMeta(row)" class="items-sub">{{ itemsMeta(row) }}</span>
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="150">
+          <el-table-column label="状态" width="128">
             <template #default="{ row }">
               <div class="status-cell">
-                <el-tag v-if="isOrderOverdue(row)" type="danger" effect="dark" round size="small">{{ overdueText(row.due_date) }}</el-tag>
-                <el-tag :type="statusTagType(row.status)" effect="light" round size="small">{{ orderStatusText(row.status) }}</el-tag>
+                <span class="status-text" :class="`tone-${statusTone(row.status)}`">
+                  <i class="status-dot" aria-hidden="true"></i>{{ orderStatusText(row.status) }}
+                </span>
+                <span v-if="isOrderOverdue(row)" class="overdue-badge">{{ overdueText(row.due_date) }}</span>
                 <span v-if="row.status === 2" class="status-sub">已还 {{ returnedQty(row) }}/{{ totalQty(row) }}</span>
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="提交时间" width="146">
+          <el-table-column label="提交时间" width="140">
             <template #default="{ row }">
-              <span class="time-cell">{{ formatShort(row.submit_at) }}</span>
+              <span class="time-muted">{{ formatShort(row.submit_at) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="应还时间" width="188">
+          <el-table-column label="应还时间" width="184">
             <template #default="{ row }">
               <div class="due-cell">
-                <span v-if="row.due_date" class="time-cell">{{ formatShort(row.due_date) }}</span>
-                <span v-else class="muted">{{ row.status === 0 ? '通过时设置' : '未设置' }}</span>
+                <span v-if="row.due_date" class="due-main">{{ formatShort(row.due_date) }}</span>
+                <span v-else class="due-note">{{ row.status === 0 ? '通过时设置' : '—' }}</span>
                 <span v-if="tableReturnInfo(row)" class="return-line" :title="returnInfoText(row)"
                   :class="{ late: isLateReturn(row.due_date, row.last_return_at) }">{{ tableReturnInfo(row) }}</span>
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="178" align="right">
+          <el-table-column label="操作" width="210" align="right">
             <template #default="{ row }">
               <div class="row-actions">
                 <template v-if="row.status === 0">
-                  <el-button size="small" type="primary" :aria-label="`通过订单 ${row.id}`"
+                  <el-button type="primary" :aria-label="`通过订单 ${row.id}`"
                     @click="openAction(row, 'approve')">通过</el-button>
                   <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(row, String(command))">
-                    <el-button size="small" :loading="quickApproving === row.id || cancellingId === row.id"
+                    <el-button :loading="quickApproving === row.id || cancellingId === row.id"
                       :aria-label="`订单 ${row.id} 更多操作`">
                       <span>更多</span>
                       <el-icon class="el-icon--right"><ArrowDown /></el-icon>
@@ -371,10 +385,10 @@ onMounted(() => {
                   </el-dropdown>
                 </template>
                 <template v-else-if="row.status === 1 || row.status === 2">
-                  <el-button size="small" type="primary" :aria-label="`登记归还订单 ${row.id}`"
+                  <el-button type="primary" :aria-label="`登记归还订单 ${row.id}`"
                     @click="openReturn(row)">登记归还</el-button>
                   <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(row, String(command))">
-                    <el-button size="small" :aria-label="`订单 ${row.id} 更多操作`">
+                    <el-button :aria-label="`订单 ${row.id} 更多操作`">
                       <span>更多</span>
                       <el-icon class="el-icon--right"><ArrowDown /></el-icon>
                     </el-button>
@@ -388,13 +402,13 @@ onMounted(() => {
                   </el-dropdown>
                 </template>
                 <template v-else-if="row.status === 4">
-                  <el-button size="small" :loading="restoringId === row.id"
+                  <el-button :loading="restoringId === row.id"
                     :disabled="restoringId !== null && restoringId !== row.id"
                     :aria-label="`恢复订单 ${row.id} 为待审批`" title="恢复为待审批"
                     @click="restoreOrder(row)">恢复</el-button>
-                  <el-button size="small" link type="primary" @click="openDetail(row)">详情</el-button>
+                  <el-button link type="primary" @click="openDetail(row)">详情</el-button>
                 </template>
-                <el-button v-else size="small" link type="primary" @click="openDetail(row)">详情</el-button>
+                <el-button v-else link type="primary" @click="openDetail(row)">详情</el-button>
               </div>
             </template>
           </el-table-column>
@@ -489,9 +503,39 @@ onMounted(() => {
   width: 220px;
 }
 
+/* 表格：浅底表头 + 中等对比分隔，保持 60px 左右行高 */
+.borrow-table {
+  --el-table-border-color: var(--app-divider);
+  --el-table-header-bg-color: var(--app-surface-muted);
+  --el-table-row-hover-bg-color: var(--app-surface-soft);
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+}
+
+.borrow-table :deep(th.el-table__cell) {
+  padding: 10px 0;
+  background: var(--app-surface-muted);
+  border-bottom: 1px solid var(--app-border);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-text-muted);
+}
+
+.borrow-table :deep(th.el-table__cell:first-child .cell) {
+  padding-left: 14px;
+}
+
 .borrow-table :deep(td.el-table__cell) {
   padding: 10px 0;
-  vertical-align: top;
+  vertical-align: middle;
+}
+
+.borrow-table :deep(td.el-table__cell:first-child .cell) {
+  padding-left: 14px;
+}
+
+.borrow-table :deep(td.el-table__cell:last-child .cell) {
+  padding-right: 14px;
 }
 
 .who-cell,
@@ -504,21 +548,34 @@ onMounted(() => {
   line-height: 1.4;
 }
 
-.who-name {
-  display: flex;
+.who-line {
+  display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--app-text);
+  min-width: 0;
 }
 
-.who-sub,
-.items-sub,
-.status-sub {
+.who-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text-strong);
+}
+
+.self-mark {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--app-primary-soft);
+  color: var(--app-primary-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.who-sub {
   font-size: 12px;
-  color: var(--app-muted);
+  color: var(--app-text-muted);
 }
 
 .items-text {
@@ -530,6 +587,8 @@ onMounted(() => {
 }
 
 .items-sub {
+  font-size: 12px;
+  color: var(--app-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -537,34 +596,90 @@ onMounted(() => {
 
 .status-cell {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
 }
 
-.status-sub {
-  width: 100%;
+.status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
-.time-cell {
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.tone-pending {
+  color: var(--app-warning-text);
+}
+
+.tone-active {
+  color: var(--app-primary);
+}
+
+.tone-done {
+  color: var(--app-success-text);
+}
+
+.tone-cancelled {
+  color: var(--app-muted);
+}
+
+.overdue-badge {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--app-danger-soft);
+  color: var(--app-danger-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.status-sub {
+  font-size: 12px;
+  color: var(--app-text-muted);
+}
+
+.time-muted {
   font-size: 13px;
-  color: var(--app-text-secondary);
+  color: var(--app-text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+.due-main {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.due-note {
+  font-size: 12px;
+  color: var(--app-text-faint);
+}
+
 .return-line {
   font-size: 12px;
-  color: var(--app-text-secondary);
+  color: var(--app-text-muted);
+  white-space: nowrap;
 }
 
 .return-line.late {
   color: var(--app-danger-text);
-}
-
-.muted {
-  font-size: 12px;
-  color: var(--app-muted);
 }
 
 .row-actions {
