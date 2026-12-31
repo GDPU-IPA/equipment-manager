@@ -47,6 +47,7 @@ const managementTab = ref<ManagementTab>('profile')
 const saving = ref(false)
 const formError = ref('')
 const profileForm = ref({ name: '', email: '', phone: '' })
+const initialPhone = ref('')
 const extraProfile = ref<Record<string, string>>({})
 const selectedRole = ref<RoleTab>('user')
 const newPassword = ref('')
@@ -163,6 +164,7 @@ function openManage(user: UserRecord) {
     email: profileField(user.profile, 'email'),
     phone: profileField(user.profile, 'phone'),
   }
+  initialPhone.value = profileForm.value.phone
   extraProfile.value = Object.fromEntries(
     Object.entries(profile).filter(([key, value]) => typeof value === 'string' && !['name', 'email', 'phone'].includes(key)),
   ) as Record<string, string>
@@ -196,7 +198,7 @@ async function saveProfile() {
     formError.value = '请输入正确的邮箱'
     return
   }
-  if (phone && !isValidPhone(phone)) {
+  if (phone && phone !== initialPhone.value.trim() && !isValidPhone(phone)) {
     formError.value = '请输入正确的联系电话'
     return
   }
@@ -375,6 +377,8 @@ onMounted(() => loadUsers())
         </el-form-item>
         <el-form-item label="联系电话">
           <el-input v-model="profileForm.phone" maxlength="30" placeholder="手机号或带区号固话（选填）" />
+          <p v-if="profileForm.phone.trim() && profileForm.phone.trim() === initialPhone.trim() && !isValidPhone(profileForm.phone.trim())"
+            class="form-hint">原联系电话格式已失效，请清空或更正后保存。</p>
         </el-form-item>
         <div class="drawer-footer">
           <el-button :disabled="saving" @click="closeManage">取消</el-button>

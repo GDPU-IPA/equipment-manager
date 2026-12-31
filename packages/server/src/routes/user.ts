@@ -47,7 +47,14 @@ function isProfile(value: unknown): value is Record<string, string> {
     && Object.values(profile).every((field) => typeof field === 'string');
 }
 
-function validateProfile(profile: unknown): string | null {
+function profilePhoneOf(profile: unknown): string {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return '';
+  const phone = (profile as Record<string, unknown>).phone;
+  return typeof phone === 'string' ? phone.trim() : '';
+}
+
+// 存量账号可能保存了旧规则下的联系电话；未改动时放行，避免改姓名/邮箱也被拦住。
+function validateProfile(profile: unknown, existingPhone = ''): string | null {
   if (!isProfile(profile)) return 'profile_with_name_is_required';
   if ((profile.name ?? '').trim().length > 50
     || Object.values(profile).some((field) => field.length > 255)) {
@@ -56,7 +63,8 @@ function validateProfile(profile: unknown): string | null {
   if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {
     return 'invalid_email';
   }
-  if (typeof profile.phone === 'string' && profile.phone.trim() && !phonePattern.test(profile.phone.trim())) {
+  if (typeof profile.phone === 'string' && profile.phone.trim()
+    && !phonePattern.test(profile.phone.trim()) && profile.phone.trim() !== existingPhone) {
     return 'invalid_phone';
   }
   return null;
@@ -131,21 +139,22 @@ router.patch('/me', async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: 'invalid_email', data: null });
     return;
   }
-  if (phone != null && (typeof phone !== 'string' || phone.length > 30)) {
-    res.status(400).json({ code: 400, msg: 'invalid_phone', data: null });
-    return;
-  }
-  if (typeof phone === 'string' && phone.trim() && !phonePattern.test(phone.trim())) {
-    res.status(400).json({ code: 400, msg: 'invalid_phone', data: null });
-    return;
-  }
-
   const existing = await prisma.user.findUnique({
     where: { id: userId },
     select: { status: true, profile: true },
   });
   if (!existing || existing.status !== 1) {
     res.status(401).json({ code: 401, msg: 'user_not_active', data: null });
+    return;
+  }
+
+  if (phone != null && (typeof phone !== 'string' || phone.length > 30)) {
+    res.status(400).json({ code: 400, msg: 'invalid_phone', data: null });
+    return;
+  }
+  if (typeof phone === 'string' && phone.trim() && !phonePattern.test(phone.trim())
+    && phone.trim() !== profilePhoneOf(existing.profile)) {
+    res.status(400).json({ code: 400, msg: 'invalid_phone', data: null });
     return;
   }
   const baseProfile = existing.profile && typeof existing.profile === 'object' && !Array.isArray(existing.profile)
@@ -303,7 +312,15 @@ router.patch('/:id/profile', requireAdmin, async (req: Request, res: Response) =
     res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
     return;
   }
-  const profileError = validateProfile(profile);
+  const current = await prisma.user.findUnique({
+    where: { id },
+    select: { profile: true },
+  });
+  if (!current) {
+    res.status(404).json({ code: 404, msg: 'user_not_found', data: null });
+    return;
+  }
+  const profileError = validateProfile(profile, profilePhoneOf(current.profile));
   if (profileError) {
     res.status(400).json({ code: 400, msg: profileError, data: null });
     return;

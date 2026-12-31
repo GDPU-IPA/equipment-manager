@@ -103,7 +103,7 @@
 | profile | object | 附加信息（同注册时的 profile 结构） | `{ "name": "张三", ... }` |
 | status | int | 状态：1-启用，0-停用 | 1 |
 
-* `PATCH /api/user/me` 请求体：`name`（必填，1-50 字）、`email`（选填，需符合邮箱格式）、`phone`（选填，需为大陆手机号或带区号固话）；`username` 字段会被忽略。
+* `PATCH /api/user/me` 请求体：`name`（必填，1-50 字）、`email`（选填，需符合邮箱格式）、`phone`（选填，需为大陆手机号或带区号固话）；`username` 字段会被忽略。旧版本遗留的不合规电话在未改动时允许继续保存，改动后才按新规则校验。
 
 ---
 

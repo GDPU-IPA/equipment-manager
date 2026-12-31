@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api, errorMessage, type ApiResponse } from '../api'
 import { applyCurrentUser, currentUser, updateSessionToken, type CurrentUser } from '../session'
 import { isValidEmail, isValidPhone, profileField } from '../profile'
 import { isStrongPassword, passwordRule } from '../password'
 const account = ref({ username: '', name: '', email: '', phone: '' })
+const initialPhone = ref('')
 const profileSaving = ref(false)
 const profileError = ref('')
 const profileSuccess = ref('')
+const legacyPhone = computed(() => {
+  const phone = account.value.phone.trim()
+  return Boolean(phone) && phone === initialPhone.value.trim() && !isValidPhone(phone)
+})
 watch(currentUser, user => {
   if (!user) return
   account.value = {
@@ -16,6 +21,7 @@ watch(currentUser, user => {
     email: profileField(user.profile, 'email'),
     phone: profileField(user.profile, 'phone'),
   }
+  initialPhone.value = account.value.phone
 }, { immediate: true })
 async function saveAccount() {
   if (profileSaving.value) return
@@ -32,7 +38,8 @@ async function saveAccount() {
     profileError.value = '请输入正确的邮箱'
     return
   }
-  if (account.value.phone.trim() && !isValidPhone(account.value.phone.trim())) {
+  if (account.value.phone !== initialPhone.value && account.value.phone.trim()
+    && !isValidPhone(account.value.phone.trim())) {
     profileError.value = '请输入正确的联系电话'
     return
   }
@@ -114,6 +121,7 @@ async function save() {
             </el-form-item>
             <el-form-item label="联系电话">
               <el-input v-model="account.phone" maxlength="30" autocomplete="tel" placeholder="手机号或带区号固话（选填）" />
+              <p v-if="legacyPhone" class="field-hint legacy">原联系电话格式已失效，请清空或更正后保存。</p>
             </el-form-item>
           </div>
           <el-button type="primary" native-type="submit" :loading="profileSaving">保存账号信息</el-button>
@@ -166,6 +174,10 @@ async function save() {
   color: var(--app-muted);
   font-size: 12px;
   line-height: 1.55;
+}
+
+.field-hint.legacy {
+  color: #b45309;
 }
 
 @media (max-width: 900px) {
