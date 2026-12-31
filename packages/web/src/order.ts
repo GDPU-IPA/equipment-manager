@@ -147,7 +147,7 @@ export function returnTimingText(dueDate: string | null, returnedAt: string | nu
   if (late < 60_000) return '按时归还'
   if (late < 3_600_000) return '逾期归还'
   if (late < 86_400_000) return `逾期 ${Math.max(1, Math.ceil(late / 3_600_000))} 小时归还`
-  return `逾期 ${Math.floor(late / 86_400_000)} 天归还`
+  return `逾期 ${Math.max(1, Math.round(late / 86_400_000))} 天归还`
 }
 
 export function orderStatusText(value: number) {

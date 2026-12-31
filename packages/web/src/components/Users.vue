@@ -112,6 +112,11 @@ function clearKeywordTimer() {
   keywordTimer = undefined
 }
 
+function handleTableChange() {
+  clearKeywordTimer()
+  void loadUsers()
+}
+
 function selectRole(next: RoleTab) {
   if (role.value === next) return
   role.value = next
@@ -426,7 +431,7 @@ onUnmounted(() => clearKeywordTimer())
           </div>
         </div>
 
-        <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="total" @change="loadUsers()" />
+        <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="total" @change="handleTableChange" />
       </template>
     </el-card>
 
