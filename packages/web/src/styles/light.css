@@ -55,107 +55,112 @@
   color-scheme: dark;
 
   /*
-   * 暗色取「墨黑纸面 + 藏青」：底层用低饱和石墨色而非蓝灰滤镜，
-   * 主色回到协会标志的藏青，只在链接/选中/强调处用低饱和雾蓝，避免高饱和亮蓝。
+   * 暗色方案：以中性近黑（C「黑白墨线」）为底，蓝色强调参考 Material 3 蓝色暗色方案：
+   * 主色用柔和的浅蓝 #a8c7fa，实心主按钮/激活项用「浅蓝底 + 深藏青字」的配对，
+   * 不把高饱和亮蓝大面积铺开；开关、分页、复选框等以主色作实心底的控件同步采用该规则。
    */
-  --el-color-primary: #8ea7da;
-  --el-color-primary-light-3: #667aa3;
-  --el-color-primary-light-5: #4c5e80;
-  --el-color-primary-light-7: #2f3c57;
-  --el-color-primary-light-8: #273149;
-  --el-color-primary-light-9: #1e2739;
-  --el-color-primary-dark-2: #aac0ee;
+  --el-color-primary: #a8c7fa;
+  --el-color-primary-light-3: #6b87be;
+  --el-color-primary-light-5: #4c6390;
+  --el-color-primary-light-7: #2d3f5b;
+  --el-color-primary-light-8: #243348;
+  --el-color-primary-light-9: #1d2a3f;
+  --el-color-primary-dark-2: #bfd6ff;
 
-  /* 对齐 Element 的背景/填充/边框/文字色到暗色纸面 */
-  --el-bg-color-page: #0f1115;
-  --el-bg-color: #171a20;
-  --el-bg-color-overlay: #1c2027;
-  --el-fill-color-blank: #171a20;
-  --el-fill-color-extra-light: #1a1e25;
-  --el-fill-color-lighter: #1d2129;
-  --el-fill-color-light: #212630;
-  --el-fill-color: #272d38;
-  --el-fill-color-dark: #303744;
-  --el-fill-color-darker: #394150;
-  --el-border-color: #333b49;
-  --el-border-color-light: #2c333f;
-  --el-border-color-lighter: #262c36;
-  --el-border-color-extra-light: #21262f;
-  --el-border-color-dark: #3d4655;
-  --el-border-color-darker: #475161;
-  --el-text-color-primary: #e9ebf0;
-  --el-text-color-regular: #c9ced8;
-  --el-text-color-secondary: #98a0ad;
-  --el-text-color-placeholder: #6c7583;
-  --el-text-color-disabled: #565f6d;
+  --el-bg-color-page: #101216;
+  --el-bg-color: #17191e;
+  --el-bg-color-overlay: #1d2026;
+  --el-fill-color-blank: #17191e;
+  --el-fill-color-extra-light: #1a1d22;
+  --el-fill-color-lighter: #1d2026;
+  --el-fill-color-light: #23262d;
+  --el-fill-color: #2a2e36;
+  --el-fill-color-dark: #333844;
+  --el-fill-color-darker: #3c4250;
+  --el-border-color: #373c46;
+  --el-border-color-light: #2e333c;
+  --el-border-color-lighter: #262a31;
+  --el-border-color-extra-light: #20242b;
+  --el-border-color-dark: #414753;
+  --el-border-color-darker: #4b525f;
+  --el-text-color-primary: #eceef0;
+  --el-text-color-regular: #cdd1d8;
+  --el-text-color-secondary: #99a0ac;
+  --el-text-color-placeholder: #6e7580;
+  --el-text-color-disabled: #565c66;
 
-  --app-bg: #0f1115;
-  --app-surface: #171a20;
-  --app-surface-soft: #1a1e25;
-  --app-surface-tint: #1a2029;
-  --app-surface-muted: #21252e;
-  --app-border: #252b34;
-  --app-border-strong: #343c49;
-  --app-divider: #222730;
-  --app-divider-strong: #2b313c;
-  --app-primary: #a2b7e0;
-  --app-primary-fill: #2f4d87;
-  --app-primary-soft: #1a2335;
-  --app-primary-muted: #a3b9e4;
-  --app-primary-border: #3d4f72;
-  --app-primary-border-soft: #283651;
-  --app-input-border: #39414f;
-  --app-on-primary: #ffffff;
-  --app-text-strong: #eceef2;
-  --app-text: #d5d9e1;
-  --app-text-secondary: #b0b7c3;
-  --app-text-tertiary: #929aa8;
-  --app-text-muted: #818a99;
-  --app-text-faint: #6a7382;
-  --app-text-disabled: #4c5563;
-  --app-muted: #7e8796;
-  --app-danger: #e06c67;
-  --app-danger-text: #f2958f;
-  --app-danger-soft: #33211f;
-  --app-danger-border: #6b3634;
-  --app-warning-text: #e6ae63;
-  --app-warning-soft: #30271a;
-  --app-success: #4fc491;
-  --app-success-text: #6bcf9f;
-  --app-success-soft: #172a22;
-  --app-login-glow: rgba(38, 64, 120, 0.5);
-  --app-login-glow-end: rgba(38, 64, 120, 0);
+  --app-bg: #101216;
+  --app-surface: #17191e;
+  --app-surface-soft: #1a1d22;
+  --app-surface-tint: #1c222b;
+  --app-surface-muted: #23262d;
+  --app-border: #262a31;
+  --app-border-strong: #343943;
+  --app-divider: #21242b;
+  --app-divider-strong: #2a2e36;
+  --app-primary: #a8c7fa;
+  --app-primary-fill: #a8c7fa;
+  --app-primary-soft: #1a2b42;
+  --app-primary-muted: #b8d0fa;
+  --app-primary-border: #40597d;
+  --app-primary-border-soft: #2b3e58;
+  --app-input-border: #3a3f49;
+  --app-on-primary: #0b2d5c;
+  --app-text-strong: #eceef0;
+  --app-text: #d6d9df;
+  --app-text-secondary: #b0b6c0;
+  --app-text-tertiary: #9198a4;
+  --app-text-muted: #838a96;
+  --app-text-faint: #6c727d;
+  --app-text-disabled: #4e545e;
+  --app-muted: #808792;
+  --app-danger: #e57373;
+  --app-danger-text: #f2a09b;
+  --app-danger-soft: #351f20;
+  --app-danger-border: #6f3a39;
+  --app-warning-text: #e8b25f;
+  --app-warning-soft: #30271b;
+  --app-success: #58c28f;
+  --app-success-text: #74cf9f;
+  --app-success-soft: #162a22;
+  --app-login-glow: rgba(120, 160, 230, 0.1);
+  --app-login-glow-end: rgba(120, 160, 230, 0);
 }
 
-/*
- * 实心主按钮用低饱和藏青填充（而不是亮蓝），保证白字对比度，也贴近浅色主色；
- * 链接/文字/朴素主按钮仍使用提亮后的雾蓝 --el-color-primary。
- */
+/* 实心主按钮：浅蓝填充 + 深藏青文字（Material 3 暗色 primary / onPrimary 配对） */
 :root.dark .el-button--primary:not(.is-plain):not(.is-link):not(.is-text) {
-  --el-button-bg-color: #2f4d87;
-  --el-button-border-color: #2f4d87;
-  --el-button-hover-bg-color: #3a5c9c;
-  --el-button-hover-border-color: #3a5c9c;
-  --el-button-active-bg-color: #274072;
-  --el-button-active-border-color: #274072;
+  --el-button-bg-color: #a8c7fa;
+  --el-button-border-color: #a8c7fa;
+  --el-button-text-color: #0b2d5c;
+  --el-button-hover-bg-color: #bcd5ff;
+  --el-button-hover-border-color: #bcd5ff;
+  --el-button-hover-text-color: #0b2d5c;
+  --el-button-active-bg-color: #93b4ec;
+  --el-button-active-border-color: #93b4ec;
+  --el-button-active-text-color: #0b2d5c;
 }
 
-/* 以主色作实心底、白色前景的控件同样改用藏青填充，避免浅底白字对比不足 */
+/* 开关：浅蓝轨道 + 深藏青滑块（Material 3 选中态） */
 :root.dark .el-switch {
-  --el-switch-on-color: #3f5f9e;
+  --el-switch-on-color: #a8c7fa;
+}
+
+:root.dark .el-switch.is-checked .el-switch__action {
+  background-color: #0b2d5c;
 }
 
 :root.dark .el-checkbox {
-  --el-checkbox-checked-bg-color: var(--app-primary-fill);
-  --el-checkbox-checked-input-border-color: var(--app-primary-fill);
-  --el-checkbox-checked-text-color: var(--app-primary);
+  --el-checkbox-checked-bg-color: #a8c7fa;
+  --el-checkbox-checked-input-border-color: #a8c7fa;
+  --el-checkbox-checked-icon-color: #0b2d5c;
+  --el-checkbox-checked-text-color: #eceef0;
 }
 
 :root.dark .el-pagination.is-background .btn-next.is-active,
 :root.dark .el-pagination.is-background .btn-prev.is-active,
 :root.dark .el-pagination.is-background .el-pager li.is-active {
-  background-color: var(--app-primary-fill);
-  color: var(--app-on-primary);
+  background-color: #a8c7fa;
+  color: #0b2d5c;
 }
 
 :root.dark .el-card {
