@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Box, Plus, Search } from '@element-plus/icons-vue'
+import { Box, Plus, Search, Upload } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
-import { dateStamp, downloadCsv } from '../csv'
+import { dateStamp, downloadCsv, parseCsv } from '../csv'
 import { flattenCategoryTree } from '../categories'
 import { formatShort, type OrderSummary } from '../order'
 
@@ -17,6 +17,18 @@ interface BorrowedLine {
   borrow_qty: number
   returned_qty: number
   due_date: string | null
+}
+
+interface ImportRow {
+  line: number
+  name: string
+  categoryText: string
+  totalStockText: string
+  description: string
+  categoryId?: number
+  totalStock?: number
+  error?: string
+  warning?: string
 }
 interface EquipSummary { total: number; available: number; out: number; disabled: number }
 type StockState = '' | 'available' | 'out' | 'disabled'
@@ -50,9 +62,18 @@ const borrowedLoading = ref(false)
 const borrowedError = ref('')
 const borrowedLines = ref<BorrowedLine[]>([])
 let borrowedReq = 0
+const importVisible = ref(false)
+const importRows = ref<ImportRow[]>([])
+const importError = ref('')
+const importResult = ref('')
+const importing = ref(false)
+const importProgress = ref({ done: 0, total: 0 })
+const importFileRef = ref<HTMLInputElement>()
 
 const hasFilter = computed(() => Boolean(keyword.value.trim() || categoryId.value !== undefined || state.value))
 const previewAvailable = computed(() => Math.max((form.value.total_stock || 0) - borrowedStock.value, 0))
+const importValid = computed(() => importRows.value.filter(row => !row.error))
+const importInvalidCount = computed(() => importRows.value.length - importValid.value.length)
 const categoryTree = computed(() => flattenCategoryTree(categories.value))
 const activeCategories = computed(() => categoryTree.value.filter(row => row.category.status !== 0))
 const formCategories = computed(() => categoryTree.value.filter(row =>
@@ -438,6 +459,168 @@ async function save(continueAdding = false) {
   } finally { saving.value = false }
 }
 
+function openImport() {
+  importVisible.value = true
+  importRows.value = []
+  importError.value = ''
+  importResult.value = ''
+  importProgress.value = { done: 0, total: 0 }
+  if (importFileRef.value) importFileRef.value.value = ''
+}
+
+function pickImportFile() {
+  importFileRef.value?.click()
+}
+
+function downloadImportTemplate() {
+  downloadCsv(`器材导入模板-${dateStamp()}.csv`, ['名称', '分类', '总库存', '描述'], [
+    ['USB 数据线 Type-C', '电子 / 线材', 10, '1 米长，白色'],
+    ['数字万用表', '测量工具', 5, '含表笔'],
+  ])
+}
+
+function normalizeCategoryText(value: string) {
+  return value.split('/').map(part => part.trim()).filter(Boolean).join(' / ')
+}
+
+function parseImportCsv(text: string) {
+  importError.value = ''
+  importResult.value = ''
+  const table = parseCsv(text)
+  if (!table.length) {
+    importRows.value = []
+    importError.value = '文件为空或无法解析，请确认是 UTF-8 编码的 CSV 文件'
+    return
+  }
+  const header = table[0].map(cell => cell.trim())
+  const hasHeader = header[0] === '名称' || header[0] === '器材名称' || header[0] === '器材'
+  const dataRows = hasHeader ? table.slice(1) : table
+  if (!dataRows.length) {
+    importRows.value = []
+    importError.value = '文件中没有可导入的数据行'
+    return
+  }
+  if (dataRows.length > 500) {
+    importRows.value = []
+    importError.value = `单次最多导入 500 行，当前 ${dataRows.length} 行，请分批导入`
+    return
+  }
+  const pathToId = new Map<string, number>()
+  const nameToIds = new Map<string, number[]>()
+  for (const row of activeCategories.value) {
+    pathToId.set(row.path, row.category.id)
+    const list = nameToIds.get(row.category.name) || []
+    list.push(row.category.id)
+    nameToIds.set(row.category.name, list)
+  }
+  const seenNames = new Map<string, number>()
+  const startLine = hasHeader ? 2 : 1
+  importRows.value = dataRows.map((cells, index) => {
+    const name = (cells[0] ?? '').trim()
+    const categoryText = (cells[1] ?? '').trim()
+    const totalStockText = (cells[2] ?? '').trim()
+    const description = (cells[3] ?? '').trim()
+    const row: ImportRow = { line: index + startLine, name, categoryText, totalStockText, description }
+    const errors: string[] = []
+    if (!name) errors.push('名称为空')
+    else if (name.length > 100) errors.push('名称超过 100 字')
+
+    if (!categoryText) {
+      errors.push('分类为空')
+    } else {
+      let categoryId = pathToId.get(normalizeCategoryText(categoryText))
+      if (categoryId === undefined && !categoryText.includes('/')) {
+        const candidates = nameToIds.get(categoryText) || []
+        if (candidates.length === 1) categoryId = candidates[0]
+        else if (candidates.length > 1) errors.push('分类名称不唯一，请填写完整路径')
+      }
+      if (categoryId === undefined) {
+        if (!errors.some(item => item.startsWith('分类'))) errors.push('分类不存在或已停用')
+      } else {
+        row.categoryId = categoryId
+      }
+    }
+
+    if (!/^\d+$/.test(totalStockText)) {
+      errors.push('总库存需为非负整数')
+    } else {
+      const stock = Number(totalStockText)
+      if (!Number.isSafeInteger(stock) || stock > 2147483647) errors.push('总库存超出范围')
+      else row.totalStock = stock
+    }
+    if (description.length > 1000) errors.push('描述超过 1000 字')
+
+    if (name) {
+      const previous = seenNames.get(name)
+      if (previous) row.warning = `与第 ${previous} 行名称相同`
+      else seenNames.set(name, row.line)
+    }
+    if (errors.length) row.error = errors.join('；')
+    return row
+  })
+}
+
+async function onImportFileChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  try {
+    parseImportCsv(await file.text())
+  } catch {
+    importRows.value = []
+    importError.value = '读取文件失败，请确认是 UTF-8 编码的 CSV 文件'
+  } finally {
+    input.value = ''
+  }
+}
+
+async function runImport() {
+  if (importing.value) return
+  const validRows = importValid.value
+  if (!validRows.length) {
+    importError.value = '没有可导入的有效行，请修正后重新选择文件'
+    return
+  }
+  importing.value = true
+  importError.value = ''
+  importResult.value = ''
+  importProgress.value = { done: 0, total: validRows.length }
+  let success = 0
+  const failures: string[] = []
+  let processed = 0
+  try {
+    for (const row of validRows) {
+      try {
+        await api.post('/equipments', {
+          name: row.name,
+          category_id: row.categoryId,
+          total_stock: row.totalStock,
+          description: row.description,
+        })
+        success += 1
+      } catch (reason) {
+        failures.push(`第 ${row.line} 行「${row.name}」：${errorMessage(reason)}`)
+      }
+      processed += 1
+      importProgress.value = { done: processed, total: validRows.length }
+    }
+    if (success > 0) {
+      page.value = 1
+      if (state.value === 'disabled') state.value = ''
+      await reloadSilently()
+    }
+    if (failures.length) {
+      importResult.value = `成功 ${success} 条，失败 ${failures.length} 条：${failures.slice(0, 5).join('；')}${failures.length > 5 ? ' 等' : ''}`
+      ElMessage.warning(`导入完成：成功 ${success} 条，失败 ${failures.length} 条`)
+    } else {
+      ElMessage.success(`已导入 ${success} 条器材`)
+      importVisible.value = false
+    }
+  } finally {
+    importing.value = false
+  }
+}
+
 onMounted(() => {
   loadCategories()
   loadItems()
@@ -454,6 +637,10 @@ onMounted(() => {
         <p>点击任意一行编辑，或用键盘聚焦「编辑」按钮；库存和启停可以直接在列表里调整</p>
       </div>
       <div class="head-actions">
+        <el-button @click="openImport">
+          <el-icon><Upload /></el-icon>
+          <span>批量导入</span>
+        </el-button>
         <el-button :loading="exporting" @click="exportCsv">导出 CSV</el-button>
         <el-button type="primary" @click="openCreate">
           <el-icon><Plus /></el-icon>
@@ -660,6 +847,52 @@ onMounted(() => {
         </div>
       </template>
     </el-drawer>
+
+    <el-dialog v-model="importVisible" title="批量导入器材" width="min(780px, 94vw)"
+      :close-on-click-modal="!importing" :close-on-press-escape="!importing" :show-close="!importing">
+      <div class="import-body">
+        <p class="import-note">
+          CSV 需为 UTF-8 编码，列顺序为 <code>名称, 分类, 总库存, 描述</code>（描述可留空）；分类需与现有启用分类路径一致（如
+          <code>电子 / 测量</code>，可在「器材分类」页查看），也可填写唯一的分类名称；单次最多导入 500 行。
+        </p>
+        <div class="import-actions">
+          <el-button size="small" @click="downloadImportTemplate">下载模板</el-button>
+          <el-button size="small" type="primary" plain :disabled="importing" @click="pickImportFile">选择 CSV 文件</el-button>
+          <span v-if="importRows.length" class="import-file-name">已解析 {{ importRows.length }} 行</span>
+        </div>
+        <input ref="importFileRef" type="file" accept=".csv,text/csv" class="import-file-input" @change="onImportFileChange" />
+        <el-alert v-if="importError" :title="importError" type="error" show-icon :closable="false" />
+        <el-alert v-if="importResult" :title="importResult" type="warning" show-icon :closable="false" />
+        <template v-if="importRows.length">
+          <div class="import-summary">
+            共解析 {{ importRows.length }} 行，可导入 <strong>{{ importValid.length }}</strong> 条，错误
+            <strong>{{ importInvalidCount }}</strong> 条（错误行不会提交）
+          </div>
+          <el-table :data="importRows" max-height="260" size="small" class="import-table">
+            <el-table-column prop="line" label="行" width="52" />
+            <el-table-column prop="name" label="名称" min-width="130" show-overflow-tooltip />
+            <el-table-column prop="categoryText" label="分类" min-width="120" show-overflow-tooltip />
+            <el-table-column prop="totalStockText" label="总库存" width="72" />
+            <el-table-column prop="description" label="描述" min-width="130" show-overflow-tooltip />
+            <el-table-column label="校验" min-width="150" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span v-if="row.error" class="import-error">{{ row.error }}</span>
+                <span v-else-if="row.warning" class="import-warning">{{ row.warning }}</span>
+                <span v-else class="import-ok">可导入</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+      </div>
+      <template #footer>
+        <div class="drawer-footer">
+          <el-button :disabled="importing" @click="importVisible = false">取消</el-button>
+          <el-button type="primary" :loading="importing" :disabled="!importValid.length" @click="runImport">
+            {{ importing ? `正在导入 ${importProgress.done}/${importProgress.total}` : `导入 ${importValid.length || ''} 条有效数据` }}
+          </el-button>
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -1000,6 +1233,60 @@ onMounted(() => {
 
 .desc-item {
   margin-bottom: 0;
+}
+
+.import-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.import-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--app-muted);
+}
+
+.import-note code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #f2f5fa;
+  font-size: 12px;
+  color: #344054;
+}
+
+.import-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.import-file-name {
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.import-file-input {
+  display: none;
+}
+
+.import-summary {
+  font-size: 13px;
+  color: #344054;
+}
+
+.import-error {
+  color: #b42318;
+}
+
+.import-warning {
+  color: #b54708;
+}
+
+.import-ok {
+  color: #027a48;
 }
 
 .drawer-footer {
