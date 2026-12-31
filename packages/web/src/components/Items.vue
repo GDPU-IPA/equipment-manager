@@ -394,9 +394,7 @@ onMounted(() => {
             <el-icon :size="32"><Box /></el-icon>
             <p>{{ hasFilter ? '没有符合条件的器材' : '还没有器材，点右上角新增第一件吧' }}</p>
           </div>
-          <div v-for="item in items" :key="item.id" class="m-card" role="button" tabindex="0"
-            :aria-label="`编辑 ${item.name}`" @click="openEdit(item)"
-            @keydown.enter.self="openEdit(item)" @keydown.space.self.prevent="openEdit(item)">
+          <div v-for="item in items" :key="item.id" class="m-card" @click="openEdit(item)">
             <div class="m-card-top">
               <div class="m-card-title">
                 <strong>{{ item.name }}</strong>
@@ -418,8 +416,12 @@ onMounted(() => {
                   <span>/ {{ item.total_stock }}</span>
                 </div>
                 <button type="button" class="step-btn" :disabled="!!rowBusy[item.id]"
-                  title="总库存加 1" aria-label="增加总库存" @click="adjustStock(item, 1)">+</button>
+                  title="总库存加 1" aria-label="增加总库存" @click.stop="adjustStock(item, 1)">+</button>
               </div>
+            </div>
+            <div class="m-card-actions">
+              <el-button link type="primary" size="small" :aria-label="`编辑 ${item.name}`"
+                @click.stop="openEdit(item)">编辑</el-button>
             </div>
           </div>
         </div>
@@ -669,11 +671,6 @@ onMounted(() => {
   cursor: pointer;
 }
 
-.m-card:focus-visible {
-  outline: 2px solid #142b5d;
-  outline-offset: 2px;
-}
-
 .m-card-top {
   display: flex;
   align-items: flex-start;
@@ -708,6 +705,12 @@ onMounted(() => {
   justify-content: space-between;
   gap: 10px;
   margin-top: 10px;
+}
+
+.m-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
 }
 
 .table-footer {
