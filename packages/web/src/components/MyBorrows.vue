@@ -13,7 +13,7 @@ const router = useRouter()
 const {
   scope, dateRange, counts, orders, page, pageSize, total, loading, error, cancellingId,
   loadOrders, selectScope, handleSizeChange, cancelOrder,
-} = useOrderList({ mine: true })
+} = useOrderList({ mine: true, isBusy: () => detailVisible.value })
 
 const EMPTY_TEXT: Record<Scope, string> = {
   all: '还没有提交过借用申请',

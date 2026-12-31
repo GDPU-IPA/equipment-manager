@@ -18,7 +18,10 @@ const router = useRouter()
 const {
   scope, scopeChosen, dateRange, counts, orders, page, pageSize, total, loading, error, cancellingId,
   loadOrders, selectScope, lockScope, handleSizeChange, cancelOrder,
-} = useOrderList()
+} = useOrderList({
+  isBusy: () => Boolean(approveId.value || dueEditorId.value || returnVisible.value || detailVisible.value
+    || exportVisible.value || approving.value || savingDue.value),
+})
 
 const EMPTY_TEXT: Record<Scope, string> = {
   all: '还没有成员提交借用申请',
