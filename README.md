@@ -135,11 +135,12 @@ pnpm --filter server start
 ```bash
 git fetch && git reset --hard origin/develop
 pnpm install && pnpm build
-# 已包含表结构变更的版本需先同步数据库结构（可重复执行，只做增量）
-pnpm db:push
+# 仅当本次更新包含 schema.prisma 变更时，备份后再执行：
+# pnpm db:push
 # 重启后端进程
 ```
-> 表结构以 `packages/server/prisma/schema.prisma` 为准。如果这次更新包含字段、表或索引变更，务必先执行 `pnpm db:push` 再重启新代码，避免旧库配新代码报缺列/缺表；同步前建议先备份数据库。
+> 表结构以 `packages/server/prisma/schema.prisma` 为准。纯前端/接口逻辑更新不需要执行 `pnpm db:push`；包含字段、表或索引变更时先备份数据库再同步。
+> 如果 `pnpm db:push` 提示 `There might be data loss` / `RiskyCast`（例如要求把 `bigint` 主键改为 `integer` 或重建主键），**不要直接忽略警告**：先完整备份，确认数据可转换后再处理，或改用手工 SQL 迁移；忽略警告失败通常不会丢失数据，但可能中断升级流程。
 > 服务端 CSP 默认放行了 Cloudflare Web Analytics 的脚本与上报域名（`static.cloudflareinsights.com`、`cloudflareinsights.com`）；如不使用 Cloudflare 统计可在 `packages/server/src/index.ts` 的 CSP 中去掉这两项。
 
 更新后访问 `/api/health`，返回 `{"status":"ok"}` 表示服务正常；如需确认新进程已生效，用管理员 token 访问 `/api/health/details` 查看 `startedAt` 是否变化。
@@ -154,6 +155,7 @@ pg_dump "$DATABASE_URL" -Fc -f backup-$(date +%Y%m%d).dump
 - **登录后很快提示重新登录**：检查 `.env` 中的 `JWT_SECRET` 是否被改动；改后旧令牌全部失效，重新登录即可。管理员停用账号或重置密码后，该账号此前签发的令牌也会立即失效（重新启用后旧令牌同样不可用）。
 - **成员忘记密码**：管理员在「人员管理」中找到该成员，使用「重置密码」。
 - **误建的器材/分类/账号可以删除吗**：系统为保留借还审计，没有提供物理删除，只能用「停用」隐藏；停用后不可再被借用，历史单据仍可追溯。工作台「启用器材」只统计启用中的器材，器材导出包含状态列。
+- **升级执行 `pnpm db:push` 提示 `RiskyCast` 或 `type "serial" does not exist`**：历史数据库字段类型可能与 `schema.prisma` 不一致（例如主键/外键实际为 `bigint`，schema 中为 `Int`），Prisma 会尝试重建主键并转换类型。不要直接忽略警告；先备份数据库，再决定手工迁移或跳过本次 `db:push`（若本次代码没有表结构变更，跳过不影响运行）。
 - **保存资料提示联系电话格式不正确**：旧版本遗留的不合规电话不会阻止保存其他资料，页面会提示「原联系电话格式已失效，请清空或更正后保存」，清空或改成正确格式即可。
 - **提示尝试次数过多**：同一账号 15 分钟内失败 5 次、同 IP 15 分钟内累计失败 300 次、或同 IP 1 小时内成功注册超过 30 次会被暂时限制并返回 429，稍后再试即可。反代部署请正确配置 `.env` 中的 `TRUST_PROXY`，否则限流会把所有用户算成同一个 IP；限流计数保存在单进程内存中，重启清零，多实例部署时各实例独立计数。
 - **器材无法启用**：先确认所属分类处于启用状态；停用分类前需要先停用或移走其下的器材与子分类。

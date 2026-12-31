@@ -145,7 +145,7 @@
 - `return_record`：`(order_id)`、`(return_at)`、`(item_id)`
 - `revoked_token`：`(expires_at)`
 
-> 表结构以 `packages/server/prisma/schema.prisma` 为准；数据库结构变更后执行 `pnpm db:push` 同步（新增字段、表与索引均只做增量，不会删除已有列类型）。
+> 表结构以 `packages/server/prisma/schema.prisma` 为准；数据库结构变更时先备份再执行 `pnpm db:push` 同步。若提示 `RiskyCast` / 主键重建（例如历史库字段类型与 schema 不一致），不要直接忽略警告，应先确认转换安全或改用手工 SQL 迁移。
 
 ## 数据流转说明
 
