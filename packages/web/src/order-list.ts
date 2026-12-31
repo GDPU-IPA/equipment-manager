@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse } from './api'
 import type { DateRangeValue } from './date-range'
@@ -6,7 +6,7 @@ import type { OrderCounts, OrderListData, OrderSummary, Scope } from './order'
 
 const EMPTY_COUNTS: OrderCounts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0, overdue: 0 }
 
-export function useOrderList(options: { mine?: boolean } = {}) {
+export function useOrderList(options: { mine?: boolean; isBusy?: () => boolean } = {}) {
   const scope = ref<Scope>('all')
   const scopeChosen = ref(false)
   const dateRange = ref<DateRangeValue>(null)
@@ -82,11 +82,13 @@ export function useOrderList(options: { mine?: boolean } = {}) {
   }
 
   const cancellingId = ref<number | null>(null)
+  const confirmingId = ref<number | null>(null)
   async function cancelOrder(
     order: OrderSummary,
     options: { title: string; message: string; confirmText: string; successText: string },
   ) {
-    if (cancellingId.value) return
+    if (cancellingId.value !== null || confirmingId.value !== null) return
+    confirmingId.value = order.id
     try {
       await ElMessageBox.confirm(options.message, options.title, {
         confirmButtonText: options.confirmText,
@@ -95,6 +97,8 @@ export function useOrderList(options: { mine?: boolean } = {}) {
       })
     } catch {
       return
+    } finally {
+      confirmingId.value = null
     }
     cancellingId.value = order.id
     try {
@@ -108,6 +112,27 @@ export function useOrderList(options: { mine?: boolean } = {}) {
       cancellingId.value = null
     }
   }
+
+  // 页面可见时每 30 秒静默刷新一次；展开面板/抽屉、提交中或页面在后台时跳过
+  const AUTO_REFRESH_MS = 30_000
+  let autoRefreshTimer: number | undefined
+  function autoRefreshTick() {
+    if (document.visibilityState !== 'visible') return
+    if (loading.value || cancellingId.value !== null || confirmingId.value !== null) return
+    if (options.isBusy?.()) return
+    void loadOrders(true)
+  }
+  function handleVisibilityChange() {
+    if (document.visibilityState === 'visible') autoRefreshTick()
+  }
+  onMounted(() => {
+    autoRefreshTimer = window.setInterval(autoRefreshTick, AUTO_REFRESH_MS)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+  })
+  onUnmounted(() => {
+    if (autoRefreshTimer !== undefined) window.clearInterval(autoRefreshTimer)
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+  })
 
   return {
     scope, scopeChosen, dateRange, counts, orders, page, pageSize, total, loading, error, cancellingId,
