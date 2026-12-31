@@ -179,7 +179,7 @@ async function login() {
   width: 72px;
   height: 72px;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--app-logo-bg);
   box-shadow: var(--app-shadow-logo);
 }
 

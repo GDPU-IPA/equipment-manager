@@ -49,6 +49,7 @@
   --app-success-soft: #e8f7ee;
   --app-login-glow: #e7eefb;
   --app-login-glow-end: rgba(231, 238, 251, 0);
+  --app-logo-bg: #ffffff;
   --app-shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.04);
   --app-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.08);
   --app-shadow-md: 0 2px 10px rgba(20, 43, 93, 0.05);
@@ -133,6 +134,7 @@
   --app-success-soft: #162a22;
   --app-login-glow: rgba(120, 160, 230, 0.1);
   --app-login-glow-end: rgba(120, 160, 230, 0);
+  --app-logo-bg: #ffffff;
   --app-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.24);
   --app-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
   --app-shadow-md: 0 2px 10px rgba(0, 0, 0, 0.28);
@@ -162,21 +164,21 @@
 }
 
 :root.dark .el-switch.is-checked .el-switch__action {
-  background-color: #0b2d5c;
+  background-color: var(--app-on-primary);
 }
 
 :root.dark .el-checkbox {
-  --el-checkbox-checked-bg-color: #a8c7fa;
-  --el-checkbox-checked-input-border-color: #a8c7fa;
-  --el-checkbox-checked-icon-color: #0b2d5c;
-  --el-checkbox-checked-text-color: #eceef0;
+  --el-checkbox-checked-bg-color: var(--app-primary);
+  --el-checkbox-checked-input-border-color: var(--app-primary);
+  --el-checkbox-checked-icon-color: var(--app-on-primary);
+  --el-checkbox-checked-text-color: var(--app-text-strong);
 }
 
 :root.dark .el-pagination.is-background .btn-next.is-active,
 :root.dark .el-pagination.is-background .btn-prev.is-active,
 :root.dark .el-pagination.is-background .el-pager li.is-active {
-  background-color: #a8c7fa;
-  color: #0b2d5c;
+  background-color: var(--app-primary);
+  color: var(--app-on-primary);
 }
 
 :root.dark .el-card {

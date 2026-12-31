@@ -113,7 +113,7 @@ function maybePrefetch(path: string) {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--app-logo-bg);
   flex-shrink: 0;
 }
 
