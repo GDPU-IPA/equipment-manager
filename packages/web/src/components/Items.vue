@@ -668,8 +668,8 @@ onMounted(() => {
       :close-on-click-modal="!importing" :close-on-press-escape="!importing" :show-close="!importing">
       <div class="import-body">
         <p class="import-note">
-          CSV 需为 UTF-8 编码，列顺序为 <code>名称, 分类, 总库存, 描述</code>（描述可留空）；分类填写分类路径（如
-          <code>电子 / 测量</code>）或唯一的分类名称；单次最多导入 500 行。
+          CSV 需为 UTF-8 编码，列顺序为 <code>名称, 分类, 总库存, 描述</code>（描述可留空）；分类需与现有启用分类路径一致（如
+          <code>电子 / 测量</code>，可在「器材分类」页查看），也可填写唯一的分类名称；单次最多导入 500 行。
         </p>
         <div class="import-actions">
           <el-button size="small" @click="downloadImportTemplate">下载模板</el-button>
