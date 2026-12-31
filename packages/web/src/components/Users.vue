@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { User as UserIcon } from '@element-plus/icons-vue'
+import { Search, User as UserIcon } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { isStrongPassword, passwordRule } from '../password'
 import { applyCurrentUser, currentUser, updateSessionToken } from '../session'
@@ -34,6 +34,7 @@ const manageTabs: Array<{ key: ManagementTab; label: string }> = [
 const users = ref<UserRecord[]>([])
 const role = ref<RoleTab>('user')
 const statusFilter = ref<number>()
+const keyword = ref('')
 const page = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
@@ -79,6 +80,7 @@ async function loadUsers(silent = false) {
         pageSize: pageSize.value,
         role: role.value,
         status: statusFilter.value,
+        q: keyword.value.trim() || undefined,
       },
     })
     if (req !== usersReq) return
@@ -279,6 +281,16 @@ async function saveRole() {
 }
 
 onMounted(() => loadUsers())
+
+let keywordTimer: number | undefined
+watch(keyword, () => {
+  window.clearTimeout(keywordTimer)
+  keywordTimer = window.setTimeout(() => {
+    page.value = 1
+    void loadUsers()
+  }, 300)
+})
+onUnmounted(() => window.clearTimeout(keywordTimer))
 </script>
 
 <template>
@@ -303,6 +315,9 @@ onMounted(() => loadUsers())
           <button v-for="option in statusOptions" :key="String(option.value)" type="button" class="chip"
             :class="{ active: statusFilter === option.value }" @click="selectStatus(option.value)">{{ option.label }}</button>
         </div>
+        <el-input v-model="keyword" clearable size="small" placeholder="搜索学号 / 姓名" class="user-search">
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
         <span class="toolbar-spacer"></span>
         <span class="toolbar-count">共 {{ total }} 人</span>
       </div>
@@ -315,7 +330,7 @@ onMounted(() => loadUsers())
       <template v-else>
         <div v-if="!users.length" class="empty-state">
           <el-icon :size="32"><UserIcon /></el-icon>
-          <p>{{ statusFilter !== undefined ? '没有符合条件的用户' : '这里还没有用户' }}</p>
+          <p>{{ keyword.trim() || statusFilter !== undefined ? '没有符合条件的用户' : '这里还没有用户' }}</p>
         </div>
         <div v-else v-loading="loading" class="user-list">
           <div v-for="user in users" :key="user.id" class="user-row" :class="{ off: user.status !== 1 }">
@@ -430,6 +445,10 @@ onMounted(() => loadUsers())
   align-items: center;
   gap: 10px;
   margin-bottom: 14px;
+}
+
+.user-search {
+  width: 210px;
 }
 
 .skeleton-wrap {

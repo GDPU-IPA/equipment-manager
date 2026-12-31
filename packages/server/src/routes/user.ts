@@ -25,6 +25,7 @@ const userSelect = {
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const phonePattern = /^(?:(?:\+?86)?1[3-9]\d{9}|0\d{2,3}-?\d{7,8})$/;
 const usernamePattern = /^[0-9A-Za-z]{4,50}$/;
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
 // 只统计成功注册的次数，避免重名、格式错误或共享出口误伤正常注册。
 const registerLimiter = new WindowLimiter(30, 60 * 60 * 1000);
@@ -361,6 +362,16 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
     ...(role ? { role } : {}),
     ...(status !== undefined ? { status } : {}),
   };
+  const query = (typeof req.query.q === 'string' ? req.query.q.trim() : '').slice(0, 50);
+  if (query) {
+    const like = `%${escapeLike(query)}%`;
+    const matched = await prisma.$queryRaw<Array<{ id: number }>>`
+      SELECT id FROM sys_user
+      WHERE username ILIKE ${like}
+         OR COALESCE(profile->>'name', '') ILIKE ${like}
+    `;
+    where.id = { in: matched.map((row) => Number(row.id)) };
+  }
 
   const [total, list] = await prisma.$transaction([
     prisma.user.count({ where }),
