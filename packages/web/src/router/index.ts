@@ -3,7 +3,7 @@ import routes from '../routes'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { errorMessage } from '../api'
-import { sanitizeRedirect } from '../redirect'
+import { isLoginPath, sanitizeRedirect } from '../redirect'
 import { clearSession, currentUser, loadCurrentUser } from '../session'
 import { finishProgress, showRouteError, startProgress } from '../progress'
 
@@ -73,7 +73,7 @@ router.beforeEach(async (to, from) => {
             ElMessage.error(errorMessage(error))
             throw error
         }
-        if (to.path === '/login') return sanitizeRedirect(to.query.redirect) || '/'
+        if (isLoginPath(to.path)) return sanitizeRedirect(to.query.redirect) || '/'
         return true
     }
     if (!hasToken) return loginTarget(to.fullPath)
