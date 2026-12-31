@@ -3,9 +3,11 @@ import { computed } from 'vue'
 import { currentUser } from '../session'
 import {
   formatShort,
+  isLateReturn,
   isOrderOverdue,
   overdueText,
   relativeTime,
+  returnTimingText,
   statusTagType,
   orderStatusText,
   type OrderSummary,
@@ -17,6 +19,19 @@ const props = withDefaults(defineProps<{ order: OrderSummary; showUser?: boolean
 
 const initial = computed(() => props.order.user_name.slice(0, 1).toUpperCase())
 const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
+
+// 结清订单补上实际归还时间与时机，避免只看到应还时间造成“未到期/已逾期却已结清”的误读
+const returnInfo = computed(() => {
+  const { status, due_date, last_return_at } = props.order
+  if (!last_return_at) return ''
+  if (status === 3) {
+    const timing = returnTimingText(due_date, last_return_at)
+    return `已于 ${formatShort(last_return_at)} 归还${timing ? `（${timing}）` : ''}`
+  }
+  if (status === 2) return `最近归还 ${formatShort(last_return_at)}`
+  return ''
+})
+const returnLate = computed(() => isLateReturn(props.order.due_date, props.order.last_return_at))
 </script>
 
 <template>
@@ -56,6 +71,10 @@ const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
       <div class="order-due">
         <template v-if="order.due_date"><span class="muted">应还</span> {{ formatShort(order.due_date) }}</template>
         <template v-else><span class="muted">{{ order.status === 0 ? '等待管理员审批' : '未设置应还时间' }}</span></template>
+        <template v-if="returnInfo">
+          <span class="due-sep" aria-hidden="true">·</span>
+          <span class="return-info" :class="{ late: returnLate }">{{ returnInfo }}</span>
+        </template>
       </div>
       <div class="order-actions">
         <slot name="actions" />
@@ -193,6 +212,19 @@ const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
 .order-due {
   font-size: 13px;
   color: var(--app-text-secondary);
+}
+
+.due-sep {
+  margin: 0 4px;
+  color: var(--app-text-faint);
+}
+
+.return-info {
+  color: var(--app-text-secondary);
+}
+
+.return-info.late {
+  color: var(--app-danger-text);
 }
 
 .muted {

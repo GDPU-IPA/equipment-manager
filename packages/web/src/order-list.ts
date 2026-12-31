@@ -88,11 +88,6 @@ export function useOrderList(options: { mine?: boolean; isBusy?: () => boolean }
     scopeChosen.value = true
   }
 
-  function handleSizeChange() {
-    page.value = 1
-    void loadOrders()
-  }
-
   const cancellingId = ref<number | null>(null)
   const confirmingId = ref<number | null>(null)
   async function cancelOrder(
@@ -148,6 +143,6 @@ export function useOrderList(options: { mine?: boolean; isBusy?: () => boolean }
 
   return {
     scope, scopeChosen, dateRange, keyword, counts, orders, page, pageSize, total, loading, error, cancellingId,
-    loadOrders, selectScope, lockScope, handleSizeChange, cancelOrder,
+    loadOrders, selectScope, lockScope, cancelOrder,
   }
 }
