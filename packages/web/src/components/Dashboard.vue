@@ -38,6 +38,8 @@ const monthly = ref({
 const monthRange = ref({ start: '', end: '' })
 const monthRangeLabel = computed(() =>
   monthRange.value.start ? `${monthRange.value.start} 至 ${monthRange.value.end}` : '')
+const dueSoonCount = ref(0)
+let dueSoonReq = 0
 
 const isAdmin = computed(() => currentUser.value?.role === 'admin')
 const visibleCounts = computed(() => isAdmin.value ? approvalCounts.value : ownCounts.value)
@@ -49,7 +51,9 @@ const stats = computed(() => {
     ? `待审批 ${pendingApprovals.value}`
     : visibleCounts.value.overdue > 0
       ? `已逾期 ${visibleCounts.value.overdue}`
-      : visibleCounts.value.borrowed > 0 ? `借出中 ${visibleCounts.value.borrowed}` : ''
+      : dueSoonCount.value > 0
+        ? `24 小时内到期 ${dueSoonCount.value}`
+        : visibleCounts.value.borrowed > 0 ? `借出中 ${visibleCounts.value.borrowed}` : ''
   const list = [
     { key: 'equipment', label: '启用器材', value: equipmentTotal.value, icon: Monitor, hint: '' },
     { key: 'orders', label: '借用订单', value: visibleCounts.value.all, icon: Tickets, hint },
@@ -86,6 +90,21 @@ const banner = computed(() => {
       : {
         title: `你有 ${visibleCounts.value.overdue} 条借用已逾期`,
         sub: '请尽快归还器材，或联系管理员处理',
+        action: '去查看',
+        to: '/my-borrows',
+      }
+  }
+  if (dueSoonCount.value > 0) {
+    return isAdmin.value
+      ? {
+        title: `有 ${dueSoonCount.value} 条借用将在 24 小时内到期`,
+        sub: '请提醒成员按时归还',
+        action: '去查看',
+        to: '/borrows',
+      }
+      : {
+        title: `你有 ${dueSoonCount.value} 条借用将在 24 小时内到期`,
+        sub: '请按时归还器材',
         action: '去查看',
         to: '/my-borrows',
       }
@@ -179,6 +198,35 @@ function topPercent(qty: number) {
   return Math.max(8, Math.round((qty / max) * 100))
 }
 
+async function loadDueSoon() {
+  const req = ++dueSoonReq
+  try {
+    const orders: OrderSummary[] = []
+    let fetched = 0
+    let page = 1
+    while (true) {
+      const { data } = await api.get<ApiResponse<OrderListData>>('/borrows/orders', {
+        params: { scope: 'borrowed', page, pageSize: 50, ...(isAdmin.value ? {} : { mine: '1' }) },
+      })
+      if (req !== dueSoonReq) return
+      const result = data.data
+      fetched += result.list.length
+      orders.push(...result.list)
+      if (fetched >= result.total || result.list.length === 0 || page >= 200) break
+      page += 1
+    }
+    const now = Date.now()
+    dueSoonCount.value = orders.filter(order => {
+      if (order.status !== 1 && order.status !== 2) return false
+      if (!order.due_date) return false
+      const due = new Date(order.due_date).getTime()
+      return Number.isFinite(due) && due > now && due - now <= 24 * 60 * 60 * 1000
+    }).length
+  } catch {
+    if (req === dueSoonReq) dueSoonCount.value = 0
+  }
+}
+
 async function loadSummary(silent = false) {
   if (!silent) loading.value = true
   error.value = ''
@@ -202,6 +250,7 @@ async function loadSummary(silent = false) {
     categoryTotal.value = categories.data.data.length
     userTotal.value = userResult ? userResult.data.data.total : 0
     void loadMonthly()
+    void loadDueSoon()
   } catch (reason) {
     if (!silent) error.value = errorMessage(reason)
     else ElMessage.error(errorMessage(reason))
