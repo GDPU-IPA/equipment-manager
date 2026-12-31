@@ -186,10 +186,11 @@
 | page / pageSize | int | 否 | 分页，`pageSize` 上限 50 |
 | scope | string | 否 | `all` / `pending`(待审批) / `borrowed`(借出中，含部分归还) / `overdue`(已逾期：借用中且应还时间早于当前时间，按应还时间升序) / `returned`(已结清) / `cancelled`(已取消)，非法值返回 400 `invalid_borrow_scope` |
 | mine | string | 否 | `1` 表示只看自己的订单；非管理员始终只看自己的 |
-| start / end | string | 否 | 按订单**提交时间**筛选的起止日期（`YYYY-MM-DD`，含当天早晚边界）；格式错误或 `start > end` 返回 400 `invalid_date_range` |
+| start / end | string | 否 | 按 `date_field` 指定的时间筛选的起止日期（`YYYY-MM-DD`，含当天早晚边界）；格式错误或 `start > end` 返回 400 `invalid_date_range` |
+| date_field | string | 否 | 与 `start/end` 搭配的时间口径：`submit`（按提交时间，默认）/ `due`（按应还时间，未设置应还时间的订单不会命中时间范围），非法值返回 400 `invalid_date_field` |
 | q | string | 否 | 关键字搜索（`trim` 后最长 50 字，超出按前 50 字截取）：纯数字时同时匹配订单号，并匹配借用人学号/工号、姓名与订单内器材名称（不区分大小写，`%`、`_`、`\` 按字面匹配）；与 `scope`、`start/end` 为「且」关系 |
 
-响应 `data`：`{ list, page, pageSize, total, scope, counts }`。不传 `scope` 时 `scope` 自动选择：有待审批取 `pending`，否则有借出中取 `borrowed`，否则 `all`；`counts` 为 `{ all, pending, borrowed, returned, cancelled, overdue }`，按当前用户可见范围、`start/end` 时间范围与关键字 `q` 统计（未设置应还时间的订单不计入 `overdue`）。`list` 中每笔订单包含：`id`、`user_id`、`status`、`submit_at`、`confirm_at`、`due_date`、`last_return_at`（最近一次有效归还时间，未归还过为 `null`，已作废的归还流水不计入）、`remark`、`username`、`user_name`，以及 `items` 器材明细及当前库存：`item_id`、`item_name`、`borrow_qty`、`returned_qty`、`available_stock`、`total_stock`、`item_status`（器材状态：1-启用，0-停用）。
+响应 `data`：`{ list, page, pageSize, total, scope, counts }`。不传 `scope` 时 `scope` 自动选择：有待审批取 `pending`，否则有借出中取 `borrowed`，否则 `all`；`counts` 为 `{ all, pending, borrowed, returned, cancelled, overdue }`，按当前用户可见范围、`start/end` 时间范围（含 `date_field` 口径）与关键字 `q` 统计（未设置应还时间的订单不计入 `overdue`）。排序：`pending` 按提交时间升序，`overdue` 按应还时间升序，其余情况 `date_field=due` 时按应还时间降序（未设置应还时间的排在最后），否则按提交时间降序。`list` 中每笔订单包含：`id`、`user_id`、`status`、`submit_at`、`confirm_at`、`due_date`、`last_return_at`（最近一次有效归还时间，未归还过为 `null`，已作废的归还流水不计入）、`remark`、`username`、`user_name`，以及 `items` 器材明细及当前库存：`item_id`、`item_name`、`borrow_qty`、`returned_qty`、`available_stock`、`total_stock`、`item_status`（器材状态：1-启用，0-停用）。
 
 ### 1. 申请借用 (`POST /api/borrows`)
 | 字段 | 类型 | 必填 | 说明 | 示例 |
@@ -386,6 +387,7 @@
 | `invalid_request` | 请求参数不合法 |
 | `invalid_due_date` | 应还时间格式不正确 |
 | `invalid_date_range` | 时间范围格式不正确，开始日期不能晚于结束日期 |
+| `invalid_date_field` | 时间筛选口径不合法（仅支持 `submit` / `due`） |
 | `borrow_cannot_edit_due_date` | 只有借用中或部分归还的订单可以修改应还时间 |
 | `due_date_cannot_be_in_the_past` | 应还时间不能早于当前时间 |
 | `due_date_out_of_range` | 应还时间不能超过 10 年后 |

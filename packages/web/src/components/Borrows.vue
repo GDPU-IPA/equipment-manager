@@ -1,12 +1,26 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh, Tickets } from '@element-plus/icons-vue'
+import { ArrowDown, Refresh, Tickets } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
-import { disableInvalidDueDate, dueAfterDays, formatShort, overdueText, QUICK_DUES, type OrderSummary, type Scope } from '../order'
-import { useDuePicker } from '../due-picker'
+import {
+  dueAfterDays,
+  formatShort,
+  isLateReturn,
+  isOrderOverdue,
+  overdueText,
+  orderStatusText,
+  returnInfoText,
+  returnTimingText,
+  SCOPES,
+  statusTagType,
+  type OrderSummary,
+  type Scope,
+} from '../order'
 import { useOrderList } from '../order-list'
+import { currentUser } from '../session'
+import ApproveDrawer from './ApproveDrawer.vue'
 import DateRangeFilter from './DateRangeFilter.vue'
 import ExportDetailDialog from './ExportDetailDialog.vue'
 import KeywordFilter from './KeywordFilter.vue'
@@ -16,14 +30,14 @@ import OrderTabs from './OrderTabs.vue'
 import ReturnDrawer from './ReturnDrawer.vue'
 import TablePagination from './TablePagination.vue'
 
+const route = useRoute()
 const router = useRouter()
 const {
-  scope, scopeChosen, dateRange, keyword, counts, orders, page, pageSize, total, loading, error, cancellingId,
+  scope, scopeChosen, dateRange, dateField, keyword, counts, orders, page, pageSize, total, loading, error, cancellingId,
   loadOrders, selectScope, lockScope, cancelOrder,
 } = useOrderList({
-  isBusy: () => Boolean(approveId.value || dueEditorId.value || returnVisible.value || detailVisible.value
-    || exportVisible.value || approving.value || savingDue.value
-    || quickApproving.value !== null || restoringId.value !== null),
+  isBusy: () => Boolean(actionVisible.value || quickApproving.value !== null || restoringId.value !== null
+    || returnVisible.value || detailVisible.value || exportVisible.value),
 })
 
 const EMPTY_TEXT: Record<Scope, string> = {
@@ -35,71 +49,71 @@ const EMPTY_TEXT: Record<Scope, string> = {
   cancelled: '没有已取消的订单',
 }
 
-// 审批通过（行内展开）
-const approveId = ref<number | null>(null)
-const approving = ref(false)
-const quickApproving = ref<number | null>(null)
-const {
-  value: approveDue,
-  quick: quickDueDays,
-  pickQuick: pickQuickDue,
-  pickUnset: pickUnsetDue,
-  resetToDays: resetApproveDue,
-  resolve: resolveApproveDue,
-} = useDuePicker()
+// 审批通过 / 修改应还时间
+const actionVisible = ref(false)
+const actionMode = ref<'approve' | 'due'>('approve')
+const actionOrder = ref<OrderSummary | null>(null)
 
-// 修改应还时间（行内展开）
-const dueEditorId = ref<number | null>(null)
-const savingDue = ref(false)
-const {
-  value: editDue,
-  quick: editQuickDue,
-  pickQuick: pickEditQuickDue,
-  pickUnset: pickEditUnsetDue,
-  resetToDate: resetEditDue,
-  resolve: resolveEditDue,
-} = useDuePicker()
+function openAction(order: OrderSummary, mode: 'approve' | 'due') {
+  actionOrder.value = order
+  actionMode.value = mode
+  actionVisible.value = true
+}
+
+function onActionSuccess() {
+  lockScope()
+  void loadOrders(true)
+}
+
+const quickApproving = ref<number | null>(null)
 
 function changeScope(next: Scope) {
-  approveId.value = null
-  dueEditorId.value = null
   selectScope(next)
-}
-
-function toggleApprove(order: OrderSummary) {
-  if (approveId.value === order.id) {
-    approveId.value = null
-    return
+  if (route.query.scope) {
+    void router.replace({ query: { ...route.query, scope: next } })
   }
-  dueEditorId.value = null
-  approveId.value = order.id
-  resetApproveDue(7)
 }
 
-function toggleDueEditor(order: OrderSummary) {
-  if (dueEditorId.value === order.id) {
-    dueEditorId.value = null
-    return
-  }
-  approveId.value = null
-  dueEditorId.value = order.id
-  resetEditDue(order.due_date)
+function isOwn(order: OrderSummary) {
+  return currentUser.value?.id === order.user_id
 }
 
-function closeDueEditor() {
-  if (savingDue.value) return
-  dueEditorId.value = null
+function itemsSummary(order: OrderSummary) {
+  return order.items
+    .map(line => `${line.item_name} ×${line.borrow_qty}${line.returned_qty > 0 && order.status !== 3 ? `（已还 ${line.returned_qty}）` : ''}`)
+    .join('、')
 }
 
-function stockHint(line: OrderSummary['items'][number]) {
-  if (line.item_status !== 1) return `已停用（可借 ${line.available_stock}/${line.total_stock}）`
-  if (line.available_stock < line.borrow_qty) return `库存不足（可借 ${line.available_stock}/${line.total_stock}）`
-  return `可借 ${line.available_stock}/${line.total_stock}`
+function itemsTitle(order: OrderSummary) {
+  const base = order.items.map(line => `${line.item_name} ×${line.borrow_qty}`).join('、')
+  return order.remark ? `${base}；备注：${order.remark}` : base
 }
 
-function closeApprove() {
-  if (approving.value) return
-  approveId.value = null
+function totalQty(order: OrderSummary) {
+  return order.items.reduce((sum, line) => sum + line.borrow_qty, 0)
+}
+
+function returnedQty(order: OrderSummary) {
+  return order.items.reduce((sum, line) => sum + line.returned_qty, 0)
+}
+
+// 表格里压成单行保持行高，完整文案放到 title
+function tableReturnInfo(order: OrderSummary) {
+  if (!order.last_return_at) return ''
+  const time = formatShort(order.last_return_at).slice(5)
+  if (order.status === 2) return `最近归还 ${time}`
+  if (order.status !== 3) return ''
+  const timing = returnTimingText(order.due_date, order.last_return_at)
+  if (!timing || timing === '按时归还') return `${time} 归还 · 按时`
+  return `${time} 归还 · ${timing.replace(/归还$/, '')}`
+}
+
+function handleCommand(order: OrderSummary, command: string) {
+  if (command === 'quick-approve') void quickApprove(order)
+  else if (command === 'detail') openDetail(order)
+  else if (command === 'cancel') cancelBorrow(order)
+  else if (command === 'due') openAction(order, 'due')
+  else if (command === 'remind') void copyRemind(order)
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -154,7 +168,7 @@ async function copyRemind(order: OrderSummary) {
 }
 
 async function quickApprove(order: OrderSummary) {
-  if (approving.value || quickApproving.value !== null) return
+  if (quickApproving.value !== null) return
   const dueText = dueAfterDays(7)
   const dueIso = new Date(dueText.replace(' ', 'T')).toISOString()
   try {
@@ -170,7 +184,6 @@ async function quickApprove(order: OrderSummary) {
   try {
     await api.patch(`/borrows/${order.id}/approve`, { due_date: dueIso })
     ElMessage.success('审批通过，库存已扣减')
-    if (approveId.value === order.id) approveId.value = null
     lockScope()
     await loadOrders(true)
   } catch (reason) {
@@ -180,50 +193,7 @@ async function quickApprove(order: OrderSummary) {
   }
 }
 
-async function confirmApprove(order: OrderSummary) {
-  if (approving.value) return
-  const resolved = resolveApproveDue()
-  if (!resolved.ok) {
-    ElMessage.warning(resolved.message)
-    return
-  }
-  approving.value = true
-  try {
-    await api.patch(`/borrows/${order.id}/approve`, { due_date: resolved.dueDate })
-    ElMessage.success('审批通过，库存已扣减')
-    approveId.value = null
-    lockScope()
-    await loadOrders(true)
-  } catch (reason) {
-    ElMessage.error(errorMessage(reason))
-  } finally {
-    approving.value = false
-  }
-}
-
-async function confirmDueEdit(order: OrderSummary) {
-  if (savingDue.value) return
-  const resolved = resolveEditDue()
-  if (!resolved.ok) {
-    ElMessage.warning(resolved.message)
-    return
-  }
-  savingDue.value = true
-  try {
-    await api.patch(`/borrows/${order.id}/due-date`, { due_date: resolved.dueDate })
-    ElMessage.success('应还时间已更新')
-    dueEditorId.value = null
-    await loadOrders(true)
-  } catch (reason) {
-    ElMessage.error(errorMessage(reason))
-  } finally {
-    savingDue.value = false
-  }
-}
-
 function cancelBorrow(order: OrderSummary) {
-  if (approveId.value === order.id) approveId.value = null
-  if (dueEditorId.value === order.id) dueEditorId.value = null
   void cancelOrder(order, {
     title: '取消订单',
     message: `确定取消订单 #${order.id}（${order.user_name}）吗？`,
@@ -267,8 +237,6 @@ function openDetail(order: OrderSummary) {
 const returnVisible = ref(false)
 const returnOrderId = ref<number | null>(null)
 function openReturn(order: OrderSummary) {
-  approveId.value = null
-  dueEditorId.value = null
   returnOrderId.value = order.id
   returnVisible.value = true
 }
@@ -280,7 +248,15 @@ async function onReturnSuccess() {
 
 const exportVisible = ref(false)
 
-onMounted(() => loadOrders())
+onMounted(() => {
+  // 支持从工作台等位置通过 /borrows?scope=overdue 直接定位到指定队列
+  const fromQuery = typeof route.query.scope === 'string' ? route.query.scope : ''
+  if (fromQuery && SCOPES.some(item => item.key === fromQuery)) {
+    lockScope()
+    scope.value = fromQuery as Scope
+  }
+  void loadOrders()
+})
 </script>
 
 <template>
@@ -288,7 +264,7 @@ onMounted(() => loadOrders())
     <div class="page-head">
       <div>
         <h1>借用审批</h1>
-        <p>审批借用申请、登记归还并查看历史；本人的申请会标注「我的申请」，同样可以在这里直接处理</p>
+        <p>待审批申请优先展示，通过后即时扣减库存；借出中的订单在这里登记归还，历史记录可按状态、时间与关键字检索</p>
       </div>
       <div class="head-actions">
         <el-button @click="router.push('/my-borrows')">
@@ -304,9 +280,13 @@ onMounted(() => loadOrders())
     </div>
 
     <el-card shadow="never">
-      <OrderTabs :scope="scope" :counts="counts" @select="changeScope" />
-      <DateRangeFilter v-model="dateRange" />
-      <KeywordFilter v-model="keyword" />
+      <div class="borrow-filters">
+        <OrderTabs :scope="scope" :counts="counts" @select="changeScope" />
+        <div class="filter-row">
+          <KeywordFilter v-model="keyword" />
+          <DateRangeFilter v-model="dateRange" v-model:field="dateField" />
+        </div>
+      </div>
 
       <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
 
@@ -315,91 +295,140 @@ onMounted(() => loadOrders())
       </div>
       <div v-else-if="!orders.length" class="empty-state">
         <p>{{ keyword.trim() ? '没有符合条件的订单' : EMPTY_TEXT[scope] }}</p>
-        <el-button v-if="scope === 'pending' && counts.borrowed > 0" size="small" @click="selectScope('borrowed')">
+        <el-button v-if="scope === 'pending' && counts.borrowed > 0" size="small" @click="changeScope('borrowed')">
           查看借出中的 {{ counts.borrowed }} 条
         </el-button>
-        <el-button v-else-if="scope === 'borrowed' && counts.pending > 0" size="small" @click="selectScope('pending')">
+        <el-button v-else-if="scope === 'borrowed' && counts.pending > 0" size="small" @click="changeScope('pending')">
           查看待审批的 {{ counts.pending }} 条
         </el-button>
       </div>
-      <div v-else v-loading="loading" class="order-list">
-        <OrderCard v-for="order in orders" :key="order.id" :order="order" show-user>
-          <template #actions>
-            <template v-if="order.status === 0">
-              <el-button size="small" :loading="cancellingId === order.id" @click="cancelBorrow(order)">取消订单</el-button>
-              <el-button size="small" type="success" plain :loading="quickApproving === order.id"
-                :disabled="approving || (quickApproving !== null && quickApproving !== order.id)"
-                @click="quickApprove(order)">快速通过（7 天）</el-button>
-              <el-button size="small" type="primary" @click="toggleApprove(order)">{{ approveId === order.id ? '收起' : '通过' }}</el-button>
+      <template v-else>
+        <el-table v-loading="loading" :data="orders" row-key="id" class="desktop-only borrow-table">
+          <el-table-column label="借用人" min-width="168">
+            <template #default="{ row }">
+              <div class="who-cell">
+                <strong class="who-name">
+                  {{ row.user_name }}
+                  <el-tag v-if="isOwn(row)" size="small" round effect="plain">我的申请</el-tag>
+                </strong>
+                <span class="who-sub">{{ row.username }} · #{{ row.id }}</span>
+              </div>
             </template>
-            <template v-else-if="order.status === 1 || order.status === 2">
-              <el-button size="small" type="primary" @click="openReturn(order)">登记归还</el-button>
-              <el-button size="small" @click="toggleDueEditor(order)">{{ dueEditorId === order.id ? '收起' : '改应还' }}</el-button>
-              <el-button v-if="order.due_date" size="small" @click="copyRemind(order)">复制催还文案</el-button>
+          </el-table-column>
+          <el-table-column label="器材" min-width="230">
+            <template #default="{ row }">
+              <div class="items-cell" :title="itemsTitle(row)">
+                <span class="items-text">{{ itemsSummary(row) }}</span>
+                <span class="items-sub">
+                  共 {{ row.items.length }} 种 · {{ totalQty(row) }} 件<template v-if="row.remark"> · 备注：{{ row.remark }}</template>
+                </span>
+              </div>
             </template>
-            <template v-else-if="order.status === 4">
-              <el-button size="small" :loading="restoringId === order.id"
-                :disabled="restoringId !== null && restoringId !== order.id" @click="restoreOrder(order)">恢复为待审批</el-button>
+          </el-table-column>
+          <el-table-column label="状态" width="150">
+            <template #default="{ row }">
+              <div class="status-cell">
+                <el-tag v-if="isOrderOverdue(row)" type="danger" effect="dark" round size="small">{{ overdueText(row.due_date) }}</el-tag>
+                <el-tag :type="statusTagType(row.status)" effect="light" round size="small">{{ orderStatusText(row.status) }}</el-tag>
+                <span v-if="row.status === 2" class="status-sub">已还 {{ returnedQty(row) }}/{{ totalQty(row) }}</span>
+              </div>
             </template>
-            <el-button size="small" link type="primary" @click="openDetail(order)">详情</el-button>
-          </template>
-          <template #extra>
-            <div v-if="approveId === order.id" class="approve-panel">
-              <div class="approve-row">
-                <span class="approve-label">器材库存</span>
-                <div class="approve-stocks">
-                  <span v-for="line in order.items" :key="line.item_id" class="stock-chip"
-                    :class="{ short: line.item_status !== 1 || line.available_stock < line.borrow_qty }">
-                    {{ line.item_name }} ×{{ line.borrow_qty }} · {{ stockHint(line) }}
-                  </span>
-                </div>
+          </el-table-column>
+          <el-table-column label="提交时间" width="146">
+            <template #default="{ row }">
+              <span class="time-cell">{{ formatShort(row.submit_at) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="应还时间" width="188">
+            <template #default="{ row }">
+              <div class="due-cell">
+                <span v-if="row.due_date" class="time-cell">{{ formatShort(row.due_date) }}</span>
+                <span v-else class="muted">{{ row.status === 0 ? '通过时设置' : '未设置' }}</span>
+                <span v-if="tableReturnInfo(row)" class="return-line" :title="returnInfoText(row)"
+                  :class="{ late: isLateReturn(row.due_date, row.last_return_at) }">{{ tableReturnInfo(row) }}</span>
               </div>
-              <div class="approve-row">
-                <span class="approve-label">应还时间</span>
-                <div class="quick-dues">
-                  <button v-for="days in QUICK_DUES" :key="days" type="button" class="quick-chip"
-                    :class="{ active: quickDueDays === days }" @click="pickQuickDue(days)">{{ days }} 天后</button>
-                  <button type="button" class="quick-chip" :class="{ active: quickDueDays === 'unset' }"
-                    @click="pickUnsetDue">未指定</button>
-                </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="178" align="right">
+            <template #default="{ row }">
+              <div class="row-actions">
+                <template v-if="row.status === 0">
+                  <el-button size="small" type="primary" :aria-label="`通过订单 ${row.id}`"
+                    @click="openAction(row, 'approve')">通过</el-button>
+                  <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(row, String(command))">
+                    <el-button size="small" :loading="quickApproving === row.id || cancellingId === row.id"
+                      :aria-label="`订单 ${row.id} 更多操作`">
+                      <span>更多</span>
+                      <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                    </el-button>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item command="quick-approve" :disabled="quickApproving !== null">快速通过（7 天）</el-dropdown-item>
+                        <el-dropdown-item command="detail">订单详情</el-dropdown-item>
+                        <el-dropdown-item command="cancel" divided :disabled="cancellingId !== null">取消订单</el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
+                </template>
+                <template v-else-if="row.status === 1 || row.status === 2">
+                  <el-button size="small" type="primary" :aria-label="`登记归还订单 ${row.id}`"
+                    @click="openReturn(row)">登记归还</el-button>
+                  <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(row, String(command))">
+                    <el-button size="small" :aria-label="`订单 ${row.id} 更多操作`">
+                      <span>更多</span>
+                      <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                    </el-button>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item command="due">修改应还时间</el-dropdown-item>
+                        <el-dropdown-item v-if="row.due_date" command="remind">复制催还文案</el-dropdown-item>
+                        <el-dropdown-item command="detail" divided>订单详情</el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
+                </template>
+                <template v-else-if="row.status === 4">
+                  <el-button size="small" :loading="restoringId === row.id"
+                    :disabled="restoringId !== null && restoringId !== row.id"
+                    :aria-label="`恢复订单 ${row.id} 为待审批`" title="恢复为待审批"
+                    @click="restoreOrder(row)">恢复</el-button>
+                  <el-button size="small" link type="primary" @click="openDetail(row)">详情</el-button>
+                </template>
+                <el-button v-else size="small" link type="primary" @click="openDetail(row)">详情</el-button>
               </div>
-              <div class="approve-row">
-                <el-date-picker v-model="approveDue" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
-                  :disabled-date="disableInvalidDueDate" placeholder="选择应还时间" size="small" style="width: 210px" />
-                <span class="approve-hint">通过后立即扣减库存</span>
-                <div class="approve-buttons">
-                  <el-button size="small" :disabled="approving" @click="closeApprove">取消</el-button>
-                  <el-button size="small" type="primary" :loading="approving" @click="confirmApprove(order)">确认通过</el-button>
-                </div>
-              </div>
-            </div>
-            <div v-else-if="dueEditorId === order.id" class="approve-panel">
-              <div class="approve-row">
-                <span class="approve-label">应还时间</span>
-                <div class="quick-dues">
-                  <button v-for="days in QUICK_DUES" :key="days" type="button" class="quick-chip"
-                    :class="{ active: editQuickDue === days }" @click="pickEditQuickDue(days)">{{ days }} 天后</button>
-                  <button type="button" class="quick-chip" :class="{ active: editQuickDue === 'unset' }"
-                    @click="pickEditUnsetDue">未指定</button>
-                </div>
-              </div>
-              <div class="approve-row">
-                <el-date-picker v-model="editDue" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
-                  :disabled-date="disableInvalidDueDate" placeholder="选择应还时间" size="small" style="width: 210px" />
-                <span class="approve-hint">保存后立即生效并重算逾期</span>
-                <div class="approve-buttons">
-                  <el-button size="small" :disabled="savingDue" @click="closeDueEditor">取消</el-button>
-                  <el-button size="small" type="primary" :loading="savingDue" @click="confirmDueEdit(order)">保存</el-button>
-                </div>
-              </div>
-            </div>
-          </template>
-        </OrderCard>
-      </div>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div v-loading="loading" class="order-list mobile-only">
+          <OrderCard v-for="order in orders" :key="order.id" :order="order" show-user>
+            <template #actions>
+              <template v-if="order.status === 0">
+                <el-button size="small" :loading="cancellingId === order.id" @click="cancelBorrow(order)">取消订单</el-button>
+                <el-button size="small" type="success" plain :loading="quickApproving === order.id"
+                  :disabled="quickApproving !== null && quickApproving !== order.id"
+                  @click="quickApprove(order)">快速通过（7 天）</el-button>
+                <el-button size="small" type="primary" @click="openAction(order, 'approve')">通过</el-button>
+              </template>
+              <template v-else-if="order.status === 1 || order.status === 2">
+                <el-button size="small" type="primary" @click="openReturn(order)">登记归还</el-button>
+                <el-button size="small" @click="openAction(order, 'due')">改应还</el-button>
+                <el-button v-if="order.due_date" size="small" @click="copyRemind(order)">复制催还文案</el-button>
+              </template>
+              <template v-else-if="order.status === 4">
+                <el-button size="small" :loading="restoringId === order.id"
+                  :disabled="restoringId !== null && restoringId !== order.id" @click="restoreOrder(order)">恢复为待审批</el-button>
+              </template>
+              <el-button size="small" link type="primary" @click="openDetail(order)">详情</el-button>
+            </template>
+          </OrderCard>
+        </div>
+      </template>
 
       <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="total" @change="loadOrders()" />
     </el-card>
 
+    <ApproveDrawer v-model="actionVisible" :mode="actionMode" :order="actionOrder" @success="onActionSuccess" />
     <OrderDetailDrawer v-model="detailVisible" :order-id="detailOrderId" can-manage
       @changed="loadOrders(true)" />
     <ReturnDrawer v-model="returnVisible" :order-id="returnOrderId" @success="onReturnSuccess" />
@@ -435,95 +464,125 @@ onMounted(() => loadOrders())
   min-height: 80px;
 }
 
-.approve-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 12px;
-  padding: 12px;
-  border: 1px solid var(--app-primary-border-soft);
-  border-radius: 10px;
-  background: var(--app-surface-tint);
+.borrow-filters :deep(.order-scope-tabs) {
+  margin-bottom: 10px;
 }
 
-.approve-row {
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-bottom: 14px;
+}
+
+.filter-row :deep(.keyword-filter),
+.filter-row :deep(.time-filter) {
+  margin-bottom: 0;
+}
+
+.filter-row :deep(.keyword-input) {
+  width: 240px;
+}
+
+.filter-row :deep(.time-picker) {
+  width: 220px;
+}
+
+.borrow-table :deep(td.el-table__cell) {
+  padding: 10px 0;
+  vertical-align: top;
+}
+
+.who-cell,
+.items-cell,
+.due-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.who-name {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-}
-
-.approve-stocks {
-  display: flex;
-  flex-wrap: wrap;
   gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text);
 }
 
-.stock-chip {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--app-primary-soft);
-  color: var(--app-text-secondary);
+.who-sub,
+.items-sub,
+.status-sub {
   font-size: 12px;
-  line-height: 1.6;
+  color: var(--app-muted);
 }
 
-.stock-chip.short {
-  background: var(--app-danger-soft);
+.items-text {
+  font-size: 13px;
+  color: var(--app-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.items-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.status-sub {
+  width: 100%;
+}
+
+.time-cell {
+  font-size: 13px;
+  color: var(--app-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.return-line {
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.return-line.late {
   color: var(--app-danger-text);
 }
 
-.approve-label {
+.muted {
   font-size: 12px;
   color: var(--app-muted);
-  min-width: 52px;
 }
 
-.quick-dues {
+.row-actions {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 6px;
+  white-space: nowrap;
 }
 
-.quick-chip {
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--app-border-strong);
-  border-radius: 999px;
-  background: var(--app-surface);
-  color: var(--app-text-tertiary);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.quick-chip:hover {
-  border-color: var(--app-primary-border);
-  color: var(--app-primary);
-}
-
-.quick-chip.active {
-  border-color: var(--app-primary-fill);
-  background: var(--app-primary-fill);
-  color: var(--app-on-primary);
-}
-
-.approve-hint {
-  font-size: 12px;
-  color: var(--app-muted);
-}
-
-.approve-buttons {
-  display: flex;
-  gap: 8px;
-  margin-left: auto;
+.row-actions .el-dropdown {
+  vertical-align: middle;
 }
 
 @media (max-width: 768px) {
-  .approve-buttons {
-    margin-left: 0;
+  .filter-row :deep(.keyword-input),
+  .filter-row :deep(.time-picker) {
     width: 100%;
-    justify-content: flex-end;
   }
 }
 </style>

@@ -2,7 +2,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse } from './api'
 import type { DateRangeValue } from './date-range'
-import type { OrderCounts, OrderListData, OrderSummary, Scope } from './order'
+import type { OrderCounts, OrderDateField, OrderListData, OrderSummary, Scope } from './order'
 
 const EMPTY_COUNTS: OrderCounts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0, overdue: 0 }
 
@@ -10,6 +10,7 @@ export function useOrderList(options: { mine?: boolean; isBusy?: () => boolean }
   const scope = ref<Scope>('all')
   const scopeChosen = ref(false)
   const dateRange = ref<DateRangeValue>(null)
+  const dateField = ref<OrderDateField>('submit')
   const keyword = ref('')
   const counts = ref<OrderCounts>({ ...EMPTY_COUNTS })
   const orders = ref<OrderSummary[]>([])
@@ -32,6 +33,7 @@ export function useOrderList(options: { mine?: boolean; isBusy?: () => boolean }
           scope: scopeChosen.value ? scope.value : undefined,
           ...(keyword.value.trim() ? { q: keyword.value.trim() } : {}),
           ...(dateRange.value ? { start: dateRange.value[0], end: dateRange.value[1] } : {}),
+          ...(dateField.value !== 'submit' ? { date_field: dateField.value } : {}),
           ...(options.mine ? { mine: '1' } : {}),
         },
       })
@@ -70,6 +72,11 @@ export function useOrderList(options: { mine?: boolean; isBusy?: () => boolean }
   }
 
   watch(dateRange, () => {
+    page.value = 1
+    void loadOrders()
+  })
+
+  watch(dateField, () => {
     page.value = 1
     void loadOrders()
   })
@@ -142,7 +149,7 @@ export function useOrderList(options: { mine?: boolean; isBusy?: () => boolean }
   })
 
   return {
-    scope, scopeChosen, dateRange, keyword, counts, orders, page, pageSize, total, loading, error, cancellingId,
+    scope, scopeChosen, dateRange, dateField, keyword, counts, orders, page, pageSize, total, loading, error, cancellingId,
     loadOrders, selectScope, lockScope, cancelOrder,
   }
 }

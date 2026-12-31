@@ -74,6 +74,8 @@ export interface OrderDetail {
 
 export type Scope = 'all' | 'pending' | 'borrowed' | 'overdue' | 'returned' | 'cancelled'
 
+export type OrderDateField = 'submit' | 'due'
+
 export const ORDER_STATUS: Record<number, string> = {
   0: '待审批', 1: '借用中', 2: '部分归还', 3: '已结清', 4: '已取消',
 }
@@ -148,6 +150,18 @@ export function returnTimingText(dueDate: string | null, returnedAt: string | nu
   if (late < 3_600_000) return '逾期归还'
   if (late < 86_400_000) return `逾期 ${Math.max(1, Math.ceil(late / 3_600_000))} 小时归还`
   return `逾期 ${Math.max(1, Math.round(late / 86_400_000))} 天归还`
+}
+
+// 结清订单补上实际归还时间与时机，避免只看到应还时间造成“未到期/已逾期却已结清”的误读
+export function returnInfoText(order: Pick<OrderSummary, 'status' | 'due_date' | 'last_return_at'>) {
+  const { status, due_date, last_return_at } = order
+  if (!last_return_at) return ''
+  if (status === 3) {
+    const timing = returnTimingText(due_date, last_return_at)
+    return `已于 ${formatShort(last_return_at)} 归还${timing ? `（${timing}）` : ''}`
+  }
+  if (status === 2) return `最近归还 ${formatShort(last_return_at)}`
+  return ''
 }
 
 export function orderStatusText(value: number) {
