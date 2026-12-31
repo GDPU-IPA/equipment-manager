@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Tickets } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
-import { disableInvalidDueDate, QUICK_DUES, type OrderSummary, type Scope } from '../order'
+import { disableInvalidDueDate, formatShort, overdueText, QUICK_DUES, type OrderSummary, type Scope } from '../order'
 import { useDuePicker } from '../due-picker'
 import { useOrderList } from '../order-list'
 import DateRangeFilter from './DateRangeFilter.vue'
@@ -93,6 +93,57 @@ function stockHint(line: OrderSummary['items'][number]) {
 function closeApprove() {
   if (approving.value) return
   approveId.value = null
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // 非安全上下文或权限被拒时回退到 execCommand
+  }
+  try {
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    return ok
+  } catch {
+    return false
+  }
+}
+
+function dueReminderState(dueDate: string): string {
+  const diff = new Date(dueDate).getTime() - Date.now()
+  if (diff <= 0) return overdueText(dueDate)
+  const hours = diff / 3_600_000
+  if (hours >= 24) return `距到期还有 ${Math.floor(hours / 24)} 天`
+  return `距到期还有 ${Math.max(1, Math.ceil(hours))} 小时`
+}
+
+function remindMessage(order: OrderSummary): string {
+  if (!order.due_date) return ''
+  const remaining = order.items.filter(line => line.borrow_qty > line.returned_qty)
+  const lines = (remaining.length ? remaining : order.items)
+    .map(line => `${line.item_name} ×${Math.max(line.borrow_qty - line.returned_qty, 0) || line.borrow_qty}`)
+  const state = dueReminderState(order.due_date)
+  const ending = state.startsWith('已逾期') ? '请尽快归还，谢谢！' : '请按时归还，谢谢！'
+  return `【器材归还提醒】${order.user_name}（${order.username}）：你借用的「${lines.join('、')}」应于 ${formatShort(order.due_date)} 前归还，${state}，${ending}`
+}
+
+async function copyRemind(order: OrderSummary) {
+  const text = remindMessage(order)
+  if (!text) return
+  const copied = await copyText(text)
+  if (copied) ElMessage.success('催还文案已复制')
+  else ElMessage.warning('复制失败，请手动复制')
 }
 
 async function confirmApprove(order: OrderSummary) {
@@ -246,6 +297,7 @@ onMounted(() => loadOrders())
             <template v-else-if="order.status === 1 || order.status === 2">
               <el-button size="small" type="primary" @click="openReturn(order)">登记归还</el-button>
               <el-button size="small" @click="toggleDueEditor(order)">{{ dueEditorId === order.id ? '收起' : '改应还' }}</el-button>
+              <el-button v-if="order.due_date" size="small" @click="copyRemind(order)">复制催还文案</el-button>
             </template>
             <template v-else-if="order.status === 4">
               <el-button size="small" :loading="restoringId === order.id"
