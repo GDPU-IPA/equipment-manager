@@ -14,6 +14,7 @@ import {
 import { displayNameOf, initialOf } from '../profile'
 import { prefetchRoute } from '../router'
 import { currentUser } from '../session'
+import ThemeToggle from './ThemeToggle.vue'
 
 const props = withDefaults(defineProps<{ prefetch?: boolean; loggingOut?: boolean; tooltip?: boolean }>(), {
   prefetch: false,
@@ -65,6 +66,7 @@ function maybePrefetch(path: string) {
         <strong>器材管理</strong>
         <span>创新实践协会</span>
       </div>
+      <ThemeToggle tooltip class="brand-theme" />
     </div>
     <el-menu router :default-active="$route.path" class="side-menu" @select="emit('select')">
       <template v-for="group in menuGroups" :key="group.label">
@@ -97,7 +99,7 @@ function maybePrefetch(path: string) {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  background: var(--app-surface);
 }
 
 .brand {
@@ -115,6 +117,10 @@ function maybePrefetch(path: string) {
   flex-shrink: 0;
 }
 
+.brand-theme {
+  margin-left: auto;
+}
+
 .brand-text {
   display: flex;
   flex-direction: column;
@@ -124,7 +130,7 @@ function maybePrefetch(path: string) {
 
 .brand-text strong {
   font-size: 15px;
-  color: #142b5d;
+  color: var(--app-primary);
   letter-spacing: 0.5px;
 }
 
@@ -139,14 +145,14 @@ function maybePrefetch(path: string) {
   border-right: none;
   padding: 0 10px 8px;
   --el-menu-bg-color: transparent;
-  --el-menu-hover-bg-color: #f2f5fa;
+  --el-menu-hover-bg-color: var(--app-surface-muted);
   --el-menu-item-height: 42px;
 }
 
 .menu-label {
   margin: 14px 10px 6px;
   font-size: 12px;
-  color: #98a2b3;
+  color: var(--app-text-faint);
   letter-spacing: 0.08em;
 }
 
@@ -157,27 +163,27 @@ function maybePrefetch(path: string) {
   margin-bottom: 2px;
   padding-left: 12px !important;
   padding-right: 12px;
-  color: #475467;
+  color: var(--app-text-tertiary);
 }
 
 .side-menu :deep(.el-menu-item .el-icon) {
   margin-right: 10px;
   font-size: 17px;
-  color: #667085;
+  color: var(--app-text-muted);
 }
 
 .side-menu :deep(.el-menu-item:hover) {
-  background: #f2f5fa;
+  background: var(--app-surface-muted);
 }
 
 .side-menu :deep(.el-menu-item.is-active) {
-  background: #eaf0fb;
-  color: #142b5d;
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
   font-weight: 600;
 }
 
 .side-menu :deep(.el-menu-item.is-active .el-icon) {
-  color: #142b5d;
+  color: var(--app-primary);
 }
 
 .sidebar-user {
@@ -185,15 +191,15 @@ function maybePrefetch(path: string) {
   align-items: center;
   gap: 10px;
   padding: 12px 14px;
-  border-top: 1px solid #eef1f6;
+  border-top: 1px solid var(--app-divider);
 }
 
 .avatar {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #e8eefb;
-  color: #142b5d;
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -212,7 +218,7 @@ function maybePrefetch(path: string) {
 
 .user-meta strong {
   font-size: 13px;
-  color: #1f2937;
+  color: var(--app-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -220,7 +226,7 @@ function maybePrefetch(path: string) {
 
 .user-meta span {
   font-size: 12px;
-  color: #98a2b3;
+  color: var(--app-text-faint);
 }
 
 .logout-button {
@@ -229,7 +235,7 @@ function maybePrefetch(path: string) {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #98a2b3;
+  color: var(--app-text-faint);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -238,8 +244,8 @@ function maybePrefetch(path: string) {
 }
 
 .logout-button:hover {
-  background: #fdecec;
-  color: #d92d20;
+  background: var(--app-danger-soft);
+  color: var(--app-danger);
 }
 
 .logout-button:disabled {

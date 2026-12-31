@@ -354,9 +354,9 @@ onMounted(() => loadSummary())
   flex-wrap: wrap;
   margin-bottom: 16px;
   padding: 14px 16px;
-  border: 1px solid #dbe6fb;
+  border: 1px solid var(--app-primary-border-soft);
   border-radius: 14px;
-  background: #f2f7ff;
+  background: var(--app-surface-tint);
 }
 
 .todo-text {
@@ -367,12 +367,12 @@ onMounted(() => loadSummary())
 
 .todo-text strong {
   font-size: 14px;
-  color: #142b5d;
+  color: var(--app-primary);
 }
 
 .todo-text span {
   font-size: 12px;
-  color: #667085;
+  color: var(--app-text-muted);
 }
 
 .stat-grid {
@@ -393,7 +393,7 @@ onMounted(() => loadSummary())
   padding: 16px;
   border: 1px solid var(--app-border);
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--app-surface);
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
 }
 
@@ -401,8 +401,8 @@ onMounted(() => loadSummary())
   width: 42px;
   height: 42px;
   border-radius: 12px;
-  background: #eaf0fb;
-  color: #142b5d;
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -425,13 +425,13 @@ onMounted(() => loadSummary())
   font-size: 24px;
   font-weight: 600;
   line-height: 1.25;
-  color: #101828;
+  color: var(--app-text-strong);
 }
 
 .stat-info em {
   font-style: normal;
   font-size: 11px;
-  color: #b54708;
+  color: var(--app-warning-text);
 }
 
 .monthly-card {
@@ -465,7 +465,7 @@ onMounted(() => loadSummary())
   padding: 10px 14px;
   border: 1px solid var(--app-border);
   border-radius: 12px;
-  background: #f8faff;
+  background: var(--app-surface-soft);
 }
 
 .monthly-num span {
@@ -477,7 +477,7 @@ onMounted(() => loadSummary())
 .monthly-num strong {
   font-size: 22px;
   font-weight: 600;
-  color: #101828;
+  color: var(--app-text-strong);
 }
 
 .monthly-num em {
@@ -489,7 +489,7 @@ onMounted(() => loadSummary())
 .top-title {
   margin: 0 0 8px;
   font-size: 13px;
-  color: #344054;
+  color: var(--app-text-secondary);
 }
 
 .top-row {
@@ -505,7 +505,7 @@ onMounted(() => loadSummary())
   text-align: center;
   font-size: 12px;
   font-weight: 600;
-  color: #667085;
+  color: var(--app-text-muted);
   flex-shrink: 0;
 }
 
@@ -515,14 +515,14 @@ onMounted(() => loadSummary())
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #1f2937;
+  color: var(--app-text);
 }
 
 .top-bar {
   flex: 1;
   height: 8px;
   border-radius: 999px;
-  background: #eef2f8;
+  background: var(--app-surface-muted);
   overflow: hidden;
 }
 
@@ -530,7 +530,7 @@ onMounted(() => loadSummary())
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: #142b5d;
+  background: var(--app-primary-fill);
 }
 
 .top-qty {
@@ -538,7 +538,7 @@ onMounted(() => loadSummary())
   flex-shrink: 0;
   text-align: right;
   font-size: 12px;
-  color: #475467;
+  color: var(--app-text-tertiary);
 }
 
 .monthly-empty {
@@ -560,7 +560,7 @@ onMounted(() => loadSummary())
   padding: 12px;
   border: 1px solid var(--app-border);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--app-surface);
   text-align: left;
   font: inherit;
   cursor: pointer;
@@ -568,16 +568,16 @@ onMounted(() => loadSummary())
 }
 
 .quick-tile:hover {
-  border-color: #b9c7e4;
-  background: #f8faff;
+  border-color: var(--app-primary-border);
+  background: var(--app-surface-soft);
 }
 
 .quick-icon {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: #f2f5fa;
-  color: #142b5d;
+  background: var(--app-surface-muted);
+  color: var(--app-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -596,7 +596,7 @@ onMounted(() => loadSummary())
   align-items: center;
   gap: 6px;
   font-size: 14px;
-  color: #1f2937;
+  color: var(--app-text);
 }
 
 .quick-text strong em {
@@ -605,8 +605,8 @@ onMounted(() => loadSummary())
   font-weight: 500;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #fff4e5;
-  color: #b54708;
+  background: var(--app-warning-soft);
+  color: var(--app-warning-text);
 }
 
 .quick-text span {

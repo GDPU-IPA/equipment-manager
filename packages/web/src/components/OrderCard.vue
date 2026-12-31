@@ -71,7 +71,7 @@ const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
   padding: 16px;
   border: 1px solid var(--app-border);
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--app-surface);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -80,7 +80,7 @@ const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
 }
 
 .order-card:hover {
-  border-color: #d5ddeb;
+  border-color: var(--app-border-strong);
   box-shadow: 0 2px 10px rgba(20, 43, 93, 0.05);
 }
 
@@ -102,8 +102,8 @@ const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #eaf0fb;
-  color: #142b5d;
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -121,7 +121,7 @@ const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
 
 .who-text strong {
   font-size: 14px;
-  color: #1f2937;
+  color: var(--app-text);
 }
 
 .mine-tag {
@@ -156,8 +156,8 @@ const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
   gap: 4px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #f4f6fa;
-  color: #344054;
+  background: var(--app-surface-muted);
+  color: var(--app-text-secondary);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -165,7 +165,7 @@ const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
 .item-pill em {
   font-style: normal;
   font-weight: 600;
-  color: #142b5d;
+  color: var(--app-primary);
 }
 
 .item-pill small {
@@ -176,7 +176,7 @@ const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
 .order-remark {
   margin: 8px 0 0;
   font-size: 12px;
-  color: #667085;
+  color: var(--app-text-muted);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -192,7 +192,7 @@ const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
 
 .order-due {
   font-size: 13px;
-  color: #344054;
+  color: var(--app-text-secondary);
 }
 
 .muted {

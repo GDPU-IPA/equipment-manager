@@ -174,7 +174,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
   min-width: 0;
   padding: 8px 10px;
   border-radius: 10px;
-  background: #f7f9fc;
+  background: var(--app-surface-soft);
 }
 
 .detail-grid span {
@@ -185,7 +185,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
 .detail-grid strong {
   font-size: 13px;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--app-text);
   overflow-wrap: anywhere;
 }
 
@@ -202,7 +202,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
   margin: 18px 0 8px;
   font-size: 13px;
   font-weight: 600;
-  color: #344054;
+  color: var(--app-text-secondary);
 }
 
 .muted {
@@ -223,7 +223,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
   justify-content: space-between;
   gap: 10px;
   padding: 10px 0;
-  border-bottom: 1px solid #f0f3f8;
+  border-bottom: 1px solid var(--app-divider);
 }
 
 .line-list li:last-child {
@@ -240,7 +240,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
 .line-main strong {
   font-size: 14px;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--app-text);
 }
 
 .record-list li {
@@ -249,7 +249,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
   justify-content: space-between;
   gap: 10px;
   padding: 10px 0;
-  border-bottom: 1px solid #f0f3f8;
+  border-bottom: 1px solid var(--app-divider);
 }
 
 .record-list li:last-child {
@@ -258,7 +258,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
 
 .record-list li.voided .record-top strong,
 .record-list li.voided .record-meta {
-  color: #98a2b3;
+  color: var(--app-text-faint);
   text-decoration: line-through;
 }
 
@@ -279,7 +279,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
 .record-top strong {
   font-size: 13px;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--app-text);
 }
 
 .record-meta {
@@ -290,7 +290,7 @@ async function voidRecord(record: OrderDetail['return_records'][number]) {
 
 .record-void {
   font-size: 12px;
-  color: #b42318;
+  color: var(--app-danger-text);
 }
 
 @media (max-width: 768px) {

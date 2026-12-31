@@ -177,7 +177,7 @@ async function save() {
 }
 
 .field-hint.legacy {
-  color: #b45309;
+  color: var(--app-warning-text);
 }
 
 @media (max-width: 900px) {

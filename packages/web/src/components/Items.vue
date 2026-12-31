@@ -940,7 +940,7 @@ onMounted(() => {
 .chips-divider {
   width: 1px;
   height: 18px;
-  background: #e4e9f2;
+  background: var(--app-divider-strong);
 }
 
 .chip {
@@ -949,7 +949,7 @@ onMounted(() => {
   border: 1px solid transparent;
   border-radius: 999px;
   background: transparent;
-  color: #667085;
+  color: var(--app-text-muted);
   font: inherit;
   font-size: 13px;
   line-height: 28px;
@@ -961,22 +961,22 @@ onMounted(() => {
   margin-left: 4px;
   font-style: normal;
   font-size: 12px;
-  color: #98a2b3;
+  color: var(--app-text-faint);
 }
 
 .chip:hover {
-  background: #f2f5fa;
-  color: #344054;
+  background: var(--app-surface-muted);
+  color: var(--app-text-secondary);
 }
 
 .chip.active {
-  background: #eaf0fb;
-  color: #142b5d;
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
   font-weight: 600;
 }
 
 .chip.active em {
-  color: #40598c;
+  color: var(--app-primary-muted);
 }
 
 .inventory-table :deep(.el-table__row) {
@@ -989,7 +989,7 @@ onMounted(() => {
 
 .item-name {
   font-weight: 600;
-  color: #1f2937;
+  color: var(--app-text);
   line-height: 1.45;
 }
 
@@ -1004,7 +1004,7 @@ onMounted(() => {
 
 .category-text {
   font-size: 13px;
-  color: #667085;
+  color: var(--app-text-muted);
 }
 
 .stock-editor {
@@ -1017,10 +1017,10 @@ onMounted(() => {
   width: 26px;
   height: 26px;
   padding: 0;
-  border: 1px solid #dfe5ee;
+  border: 1px solid var(--app-border-strong);
   border-radius: 8px;
-  background: #ffffff;
-  color: #344054;
+  background: var(--app-surface);
+  color: var(--app-text-secondary);
   font-size: 16px;
   line-height: 22px;
   display: inline-flex;
@@ -1031,9 +1031,9 @@ onMounted(() => {
 }
 
 .step-btn:hover:not(:disabled) {
-  background: #eaf0fb;
-  border-color: #b4c0d8;
-  color: #142b5d;
+  background: var(--app-primary-soft);
+  border-color: var(--app-primary-border);
+  color: var(--app-primary);
 }
 
 .step-btn:disabled {
@@ -1054,11 +1054,11 @@ onMounted(() => {
 
 .stock-numbers strong {
   font-size: 15px;
-  color: #142b5d;
+  color: var(--app-primary);
 }
 
 .stock-numbers strong.zero {
-  color: #e5484d;
+  color: var(--app-danger);
 }
 
 .stock-label {
@@ -1080,7 +1080,7 @@ onMounted(() => {
 }
 
 .empty-state .el-icon {
-  color: #c0c8d6;
+  color: var(--app-text-disabled);
 }
 
 .empty-state p {
@@ -1097,7 +1097,7 @@ onMounted(() => {
   margin-bottom: 10px;
   border: 1px solid var(--app-border);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--app-surface);
   cursor: pointer;
 }
 
@@ -1117,7 +1117,7 @@ onMounted(() => {
 .m-card-title strong {
   font-size: 15px;
   line-height: 1.4;
-  color: #1f2937;
+  color: var(--app-text);
 }
 
 .m-card-title span {
@@ -1161,7 +1161,7 @@ onMounted(() => {
   gap: 2px;
   padding: 8px 10px;
   border-radius: 10px;
-  background: #f4f6fa;
+  background: var(--app-surface-muted);
 }
 
 .drawer-meta span {
@@ -1171,7 +1171,7 @@ onMounted(() => {
 
 .drawer-meta strong {
   font-size: 14px;
-  color: #142b5d;
+  color: var(--app-primary);
 }
 
 .borrowed-panel {
@@ -1185,7 +1185,7 @@ onMounted(() => {
 }
 
 .borrowed-hint.error {
-  color: #b42318;
+  color: var(--app-danger-text);
 }
 
 .borrowed-list {
@@ -1204,13 +1204,13 @@ onMounted(() => {
   padding: 8px 10px;
   border: 1px solid var(--app-border);
   border-radius: 10px;
-  background: #f8faff;
+  background: var(--app-surface-soft);
   font-size: 12px;
-  color: #475467;
+  color: var(--app-text-tertiary);
 }
 
 .borrowed-user {
-  color: #142b5d;
+  color: var(--app-primary);
   font-weight: 600;
 }
 
@@ -1251,9 +1251,9 @@ onMounted(() => {
 .import-note code {
   padding: 1px 4px;
   border-radius: 4px;
-  background: #f2f5fa;
+  background: var(--app-surface-muted);
   font-size: 12px;
-  color: #344054;
+  color: var(--app-text-secondary);
 }
 
 .import-actions {
@@ -1274,19 +1274,19 @@ onMounted(() => {
 
 .import-summary {
   font-size: 13px;
-  color: #344054;
+  color: var(--app-text-secondary);
 }
 
 .import-error {
-  color: #b42318;
+  color: var(--app-danger-text);
 }
 
 .import-warning {
-  color: #b54708;
+  color: var(--app-warning-text);
 }
 
 .import-ok {
-  color: #027a48;
+  color: var(--app-success-text);
 }
 
 .drawer-footer {

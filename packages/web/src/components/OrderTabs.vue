@@ -28,7 +28,7 @@ const emit = defineEmits<{ (e: 'select', scope: Scope): void }>()
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #667085;
+  color: var(--app-text-muted);
   font: inherit;
   font-size: 13px;
   display: inline-flex;
@@ -39,24 +39,24 @@ const emit = defineEmits<{ (e: 'select', scope: Scope): void }>()
 }
 
 .order-scope-tab:hover {
-  background: #f4f6fa;
-  color: #344054;
+  background: var(--app-surface-muted);
+  color: var(--app-text-secondary);
 }
 
 .order-scope-tab.active {
-  background: #eaf0fb;
-  color: #142b5d;
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
   font-weight: 600;
 }
 
 .tab-count {
   font-size: 12px;
   font-weight: 500;
-  color: #98a2b3;
+  color: var(--app-text-faint);
 }
 
 .order-scope-tab.active .tab-count {
-  color: #40598c;
+  color: var(--app-primary-muted);
 }
 
 @media (max-width: 768px) {

@@ -197,7 +197,7 @@ async function submitReturn() {
 }
 
 .return-info strong {
-  color: #1f2937;
+  color: var(--app-text);
   font-weight: 600;
 }
 
@@ -223,7 +223,7 @@ async function submitReturn() {
 
 .return-line-head strong {
   font-size: 14px;
-  color: #1f2937;
+  color: var(--app-text);
 }
 
 .stock-note {
@@ -254,11 +254,11 @@ async function submitReturn() {
 .damage-hint {
   margin: 8px 0 0;
   font-size: 12px;
-  color: #b42318;
+  color: var(--app-danger-text);
 }
 
 .damage-remark :deep(.el-input__wrapper) {
-  box-shadow: 0 0 0 1px #f3b4ae inset;
+  box-shadow: 0 0 0 1px var(--app-danger-border) inset;
 }
 
 .return-hint {

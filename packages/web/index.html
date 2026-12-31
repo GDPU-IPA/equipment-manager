@@ -30,6 +30,17 @@
       @keyframes app-loading-spin {
         to { transform: rotate(360deg); }
       }
+      /* 首屏占位样式内联在 HTML 中，CSP 不允许内联脚本读取主题设置，这里先跟随系统主题 */
+      @media (prefers-color-scheme: dark) {
+        .app-loading {
+          color: #9aa6b8;
+          background: #0f141d;
+        }
+        .app-loading::before {
+          border-color: #2a3446;
+          border-top-color: #7d9cff;
+        }
+      }
     </style>
   </head>
   <body>

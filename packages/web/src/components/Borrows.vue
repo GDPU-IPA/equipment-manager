@@ -444,9 +444,9 @@ onMounted(() => loadOrders())
   gap: 10px;
   margin-top: 12px;
   padding: 12px;
-  border: 1px solid #e3ecfb;
+  border: 1px solid var(--app-primary-border-soft);
   border-radius: 10px;
-  background: #f6f9fe;
+  background: var(--app-surface-tint);
 }
 
 .approve-row {
@@ -465,15 +465,15 @@ onMounted(() => loadOrders())
 .stock-chip {
   padding: 2px 8px;
   border-radius: 999px;
-  background: #eaf2ff;
-  color: #344054;
+  background: var(--app-primary-soft);
+  color: var(--app-text-secondary);
   font-size: 12px;
   line-height: 1.6;
 }
 
 .stock-chip.short {
-  background: #fdecec;
-  color: #b42318;
+  background: var(--app-danger-soft);
+  color: var(--app-danger-text);
 }
 
 .approve-label {
@@ -491,24 +491,24 @@ onMounted(() => loadOrders())
 .quick-chip {
   height: 26px;
   padding: 0 10px;
-  border: 1px solid #dfe5ee;
+  border: 1px solid var(--app-border-strong);
   border-radius: 999px;
-  background: #ffffff;
-  color: #475467;
+  background: var(--app-surface);
+  color: var(--app-text-tertiary);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 
 .quick-chip:hover {
-  border-color: #b4c0d8;
-  color: #142b5d;
+  border-color: var(--app-primary-border);
+  color: var(--app-primary);
 }
 
 .quick-chip.active {
-  border-color: #142b5d;
-  background: #142b5d;
-  color: #ffffff;
+  border-color: var(--app-primary-fill);
+  background: var(--app-primary-fill);
+  color: var(--app-on-primary);
 }
 
 .approve-hint {
