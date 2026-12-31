@@ -3,7 +3,11 @@
 > **全局约定**：
 > 1. 除登录、注册外，所有接口需在 HTTP Header 中携带 `Authorization: Bearer <token>`。
 > 2. 统一响应格式：`{ "code": 200, "msg": "success", "data": { ... } }`（注册成功为 `201`）。下文表格仅列出 `data` 内部的核心字段。
-> 3. **时间格式**：所有 `DATETIME` 类型字段统一返回格式为 `yyyy-mm-dd hh:mm:ss.xxxxxx` (如: `2026-09-20 14:30:00.000000`)，前端请求时若传字符串需符合 ISO 8601 或该格式。
+> 3. **时间格式**：所有 `DATETIME` 类型字段以 ISO 8601 UTC 字符串返回（如 `2026-12-27T16:46:13.107Z`）；请求中的时间字段接受 ISO 8601（带或不带时区）或 `yyyy-mm-dd hh:mm:ss`，未带时区时按服务器本地时间解析。
+> 4. **错误消息**：`msg` 统一为英文 key，前端根据文末「错误码一览」展示中文提示；未列出的 key 显示通用失败提示。
+> 5. **路由与限流**：未注册的 `/api/*` 路径直接返回 404 `not_found`，不会先要求登录；登录/注册触发限流时返回 429 并携带 `Retry-After` 响应头。
+>
+> **健康检查**：`GET /api/health` 公开，仅返回 `{ code: 200, msg: "success", data: { status: "ok" } }`（数据库不可用时 503 `database_unavailable`）；`GET /api/health/details` 仅管理员可访问，返回 `dbConnected` 与 `startedAt`。
 
 ## 目录
 - [用户管理](#用户管理)
@@ -19,9 +23,9 @@
 | :--- | :--- | :--- | :--- |
 | 注册 | POST | `/api/users` | 注册账号（默认角色固定为 `user`） |
 | 登录 | POST | `/api/session` | 验证账号密码，返回 Token |
-| 登出 | POST | `/api/sessions/current` | 清除当前 Token（服务端配合黑名单） |
+| 登出 | POST | `/api/sessions/current` | 清除当前 Token（服务端持久化吊销） |
 | 当前用户信息 | GET | `/api/user/me` | 返回当前登录用户详细信息 |
-| 修改账号信息 | PATCH | `/api/user/me` | 用户修改自己的学号/姓名/邮箱/电话 |
+| 修改账号信息 | PATCH | `/api/user/me` | 用户修改自己的姓名/邮箱/电话（学号/工号不可修改） |
 | 修改密码 | POST | `/api/user/me/password` | 用户修改自己的密码 |
 | 重置密码(管理员)| POST | `/api/user/{id}/password`| 管理员重置指定用户的密码 |
 | 修改用户资料(管理员)| PATCH | `/api/user/{id}/profile`| 管理员修改指定用户的 profile |
@@ -32,11 +36,11 @@
 ### 1. 注册
 | 字段 | 类型 | 必填 | 说明 | 示例 |
 | :--- | :--- | :--- | :--- | :--- |
-| username | string | 是 | 登录账号（学号/工号），全局唯一 | "20230001" |
-| password | string | 是 | 至少8位，须包含大小写字母、数字和符号；后端哈希存储 | "Pass@1234" |
+| username | string | 是 | 登录账号（学号/工号），4-50 位字母或数字，统一转小写，全局唯一且注册后不可修改 | "20230001" |
+| password | string | 是 | 8-16 位，须包含大小写字母、数字和符号（允许符号 `$ @ ! % * ? . & _ -`）；后端哈希存储 | "Pass@1234" |
 | profile | object | 是 | 附加信息，结构见下方 | 见下方 |
 
-*`profile` 对象结构：*
+*`profile` 对象结构：*（`phone` 选填，需为大陆手机号或带区号的固定电话，如 `13800138000` / `020-12345678`；`email` 选填）
 ```json
 {
   "name": "张三",
@@ -46,8 +50,11 @@
 }
 ```
 
+* 同一 IP 每小时最多注册 10 次，超出返回 429 `too_many_requests`（带 `Retry-After`）。
+* 登录名重复返回 409 `username_already_exists`；`PATCH /api/user/me` 仅修改 `name`、`email`、`phone`，传入 `username` 会被忽略。
+
 ### 3. 登出 (`POST /api/sessions/current`)
-无请求体。服务端撤销当前 Bearer Token。
+无请求体。服务端将当前 Token 的 `jti` 写入数据库吊销表，服务重启或多实例下均立即失效。
 
 ### 4. 修改密码
 `POST /api/user/me/password` 请求体：
@@ -55,7 +62,9 @@
 | 字段 | 类型 | 必填 | 说明 |
 | :--- | :--- | :--- | :--- |
 | old_pwd | string | 是 | 当前密码 |
-| new_pwd | string | 是 | 新密码，须满足注册密码复杂度要求 |
+| new_pwd | string | 是 | 新密码，须满足注册密码复杂度要求，且不能与旧密码相同（否则 400 `new_password_cannot_be_the_same_as_old`） |
+
+成功后会换发新 Token，该账号此前签发的 Token 全部失效。
 
 ### 5. 重置密码 (管理员)
 `POST /api/user/{id}/password` 请求体：
@@ -64,11 +73,18 @@
 | :--- | :--- | :--- | :--- |
 | new_pwd | string | 是 | 新密码，须满足注册密码复杂度要求 |
 
+* 重置后该账号此前签发的 Token 全部失效；重置自己的密码时响应会返回新的 `token`。
+* 账号被停用时会被递增令牌版本，停用前签发的 Token 在重新启用后仍然无效。
+
 ### 2. 登录
 | 字段 | 类型 | 必填 | 说明 | 示例 |
 | :--- | :--- | :--- | :--- | :--- |
-| username | string | 是 | 登录账号（学号/工号） | "20230001" |
+| username | string | 是 | 登录账号（学号/工号），不区分大小写 | "20230001" |
 | password | string | 是 | 密码 | "Pass@1234" |
+
+* 缺少参数返回 400 `username_and_password_required`；账号或密码错误返回 401 `invalid_credentials`。
+* 同一账号 + 客户端 IP 15 分钟内失败 5 次后返回 429 `too_many_login_attempts`（带 `Retry-After`），成功登录后清零；请通过 `TRUST_PROXY` 配置正确的反向代理层数。
+* 登录成功返回 `token` 与 `role`（`user` / `admin`）。
 
 #### 响应字段 (data)
 | 字段 | 类型 | 说明 | 示例 |
@@ -82,9 +98,11 @@
 | :--- | :--- | :--- | :--- |
 | id | int | 用户唯一标识 | 1001 |
 | username | string | 学号/账号 | "20230001" |
-| role | string | 角色 | "student" |
+| role | string | 角色（`user`, `admin`） | "user" |
 | profile | object | 附加信息（同注册时的 profile 结构） | `{ "name": "张三", ... }` |
-| status | int | 状态：1-正常，0-禁用，2-锁定 | 1 |
+| status | int | 状态：1-启用，0-停用 | 1 |
+
+* `PATCH /api/user/me` 请求体：`name`（必填，1-50 字）、`email`（选填，需符合邮箱格式）、`phone`（选填，需为大陆手机号或带区号固话）；`username` 字段会被忽略。
 
 ---
 
@@ -105,7 +123,7 @@
 | parent_id | int | 是 | 父分类ID，`0` 表示顶级分类 | 0 |
 | name | string | 是 | 分类名称（同一父分类下不可重复） | "电子测量仪器" |
 | sort_order | int | 否 | 排序权重，数值越小越靠前 | 10 |
-| icon | string | 否 | 分类图标（URL 或 class 名，最长 255 字符） | "icon-electronic" |
+| icon | string | 否 | 分类图标（预留字段，当前仅校验最长 255 字符，前端未使用） | "icon-electronic" |
 
 `PATCH /api/categories/{id}/status` 请求体为 `{ "status": 0 }` 或 `{ "status": 1 }`。只有管理员可以新增、修改或启停分类；修改父分类时不能形成循环引用，父分类与启用器材要求处于启用状态。停用分类前要求该分类下没有启用的器材与启用的子分类（否则 409 `category_has_active_items_or_children`）；启用子分类前要求其父分类已启用（否则 409 `parent_category_is_disabled`）。
 
@@ -192,7 +210,7 @@
 
 * 管理员可以审批任意待审批订单（包括本人提交的申请）。
 * 订单内任一器材已停用/不存在时返回 409 `equipment_not_available`；库存不足返回 409 `insufficient_available_stock`；整个审批在事务内完成，失败不扣库存。
-* 应还时间早于服务器当前时间返回 400 `due_date_cannot_be_in_the_past`；日期不存在（如 `2027-02-30`）或格式不符返回 400 `invalid_due_date`；未指定应还时间的订单不会计入逾期。
+* 应还时间早于当前时间（以数据库时间为准）返回 400 `due_date_cannot_be_in_the_past`；日期不存在（如 `2027-02-30`）或格式不符返回 400 `invalid_due_date`；未指定应还时间的订单不会计入逾期。
 
 ### 2.1 修改应还时间 (`PATCH /api/borrows/{id}/due-date`)
 | 字段 | 类型 | 必填 | 说明 | 示例 |
@@ -288,3 +306,96 @@
 - `1`: 完好
 - `2`: 磨损
 - `3`: 损坏
+
+---
+
+## 错误码一览
+
+> 接口响应 `msg` 统一返回英文 key，Web 端按此表展示中文提示；未列出的 key 显示「操作失败，请稍后重试」。
+
+| msg | 中文提示 |
+| :--- | :--- |
+| `login_required` | 请先登录或重新登录 |
+| `admin_required` | 需要管理员权限 |
+| `user_not_active` | 账号已停用，请联系管理员 |
+| `session_expired` | 登录状态已失效，请重新登录 |
+| `username_already_exists` | 该学号/工号已被注册 |
+| `invalid_username` | 学号/工号为 4-50 位字母或数字 |
+| `username_is_required_or_too_long` | 学号/工号不能为空且不超过 50 个字符 |
+| `username_and_password_required` | 请输入用户名和密码 |
+| `invalid_credentials` | 用户名或密码错误 |
+| `password_rule` | 密码需为 8-16 位，仅可使用字母、数字和 $@!%*?.&_-，且必须包含大写字母、小写字母、数字和符号 |
+| `too_many_login_attempts` | 登录尝试次数过多，请稍后再试 |
+| `too_many_requests` | 操作过于频繁，请稍后再试 |
+| `new_password_cannot_be_the_same_as_old` | 新密码不能与旧密码相同 |
+| `name_is_required_or_too_long` | 姓名不能为空且不超过 50 个字符 |
+| `invalid_name` | 名称不能为空且不超过 100 个字符 |
+| `invalid_email` | 邮箱格式不正确 |
+| `invalid_phone` | 联系电话格式不正确 |
+| `old_password_is_incorrect` | 旧密码不正确 |
+| `profile_with_name_is_required` | 请填写姓名 |
+| `profile_field_too_long` | 资料字段内容过长 |
+| `invalid_role` | 用户类型不合法 |
+| `cannot_demote_yourself` | 不能取消自己的管理员权限 |
+| `cannot_disable_yourself` | 不能停用自己的账号 |
+| `user_not_found` | 用户不存在 |
+| `invalid_id` | 参数不合法 |
+| `invalid_status` | 状态参数不合法 |
+| `status_must_be_0_or_1` | 状态只能是启用或停用 |
+| `equipment_not_found` | 器材不存在 |
+| `equipment_not_available` | 该器材已停用或不存在 |
+| `unavailable_equipment` | 该器材已停用或下架 |
+| `insufficient_available_stock` | 可用库存不足 |
+| `total_stock_must_be_non_negative` | 总库存不能为负数 |
+| `total_stock_cannot_be_less_than_borrowed` | 总库存不能少于已借出数量 |
+| `total_stock_cannot_be_reduced` | 总库存不足，无法核减 |
+| `available_stock_must_be_between_zero_and_total_stock` | 可用库存需在 0 与总库存之间 |
+| `category_not_found` | 分类不存在或已停用 |
+| `category_is_disabled` | 所属分类已停用，请先启用分类 |
+| `parent_category_is_disabled` | 父分类已停用，请先启用父分类 |
+| `category_has_active_items_or_children` | 该分类下仍有启用器材或子分类，请先停用它们 |
+| `category_name_already_exists_under_parent` | 同一父分类下名称已存在 |
+| `category_id_is_required` | 请选择分类 |
+| `invalid_category_id` | 分类不合法 |
+| `invalid_parent_category` | 父分类不合法或会形成循环 |
+| `parent_category_not_found` | 父分类不存在或已停用 |
+| `parent_id_must_be_non_negative` | 父分类不合法 |
+| `sort_order_must_be_an_integer` | 排序必须是整数 |
+| `icon_must_be_a_string_or_null` | 图标格式不正确 |
+| `icon_too_long` | 图标不能超过 255 个字符 |
+| `description_must_be_a_string_or_null` | 描述格式不正确 |
+| `description_too_long` | 描述不能超过 1000 个字符 |
+| `borrow_not_found` | 借用订单不存在 |
+| `borrow_access_denied` | 无权查看该借用订单 |
+| `borrow_is_not_pending` | 订单不是待审批状态 |
+| `borrow_is_not_active` | 订单当前状态不能归还 |
+| `only_pending_borrows_can_be_cancelled` | 只有待审批的订单可以取消 |
+| `invalid_borrow_status` | 订单状态参数不合法 |
+| `invalid_borrow_scope` | 借用筛选条件不合法 |
+| `invalid_equipment_status` | 器材状态参数不合法 |
+| `invalid_equipment_state` | 器材筛选条件不合法 |
+| `invalid_characters` | 输入内容包含非法字符 |
+| `invalid_request` | 请求参数不合法 |
+| `invalid_due_date` | 应还时间格式不正确 |
+| `invalid_date_range` | 时间范围格式不正确，开始日期不能晚于结束日期 |
+| `borrow_cannot_edit_due_date` | 只有借用中或部分归还的订单可以修改应还时间 |
+| `due_date_cannot_be_in_the_past` | 应还时间不能早于当前时间 |
+| `due_date_out_of_range` | 应还时间不能超过 10 年后 |
+| `due_date_is_required` | 请选择应还时间 |
+| `equipment_is_not_in_borrow` | 该器材不在此订单中 |
+| `return_quantity_exceeds_unreturned_quantity` | 归还数量超过未归还数量 |
+| `items_must_contain_unique_positive_quantities` | 借用器材与数量不合法 |
+| `returns_must_contain_unique_positive_quantities_and_valid_conditions` | 归还信息不合法 |
+| `remark_must_be_at_most_255_characters` | 备注不能超过 255 个字符 |
+| `return_record_not_found` | 归还流水不存在 |
+| `return_record_already_void` | 该归还流水已作废 |
+| `return_record_cannot_be_reversed` | 该归还流水无法作废 |
+| `returned_equipment_is_already_borrowed` | 归还的器材已被再次借出，无法作废 |
+| `void_reason_is_required_and_must_be_at_most_255_characters` | 请填写作废原因且不超过 255 个字符 |
+| `no_fields_to_update` | 没有需要更新的内容 |
+| `not_found` | 请求的资源不存在 |
+| `invalid_json` | 请求数据格式不正确 |
+| `payload_too_large` | 提交的数据过大 |
+| `unsupported_media_type` | 请求格式不受支持 |
+| `internal_error` | 服务器开小差了，请稍后重试 |
+| `database_unavailable` | 数据库暂时不可用，请稍后重试 |

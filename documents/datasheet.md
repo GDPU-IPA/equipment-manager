@@ -44,7 +44,8 @@
 | role          | VARCHAR(50)  | NOT NULL         | 'user'            | 角色（user, admin） |
 | password_hash | VARCHAR(255) | NOT NULL         | -                 | 密码哈希值                       |
 | profile       | JSONB         | NULL             | NULL              | 附加信息（姓名/年级/班级/手机号/邮箱）       |
-| status        | TINYINT      | NOT NULL         | 1                 | 状态：1-正常，0-禁用，2-锁定           |
+| status        | TINYINT      | NOT NULL         | 1                 | 状态：1-启用，0-停用           |
+| token_version | INT          | NOT NULL         | 0                 | 令牌版本；停用、重置密码时自增，旧 Token 失效 |
 | created_at    | DATETIME     | NOT NULL         | CURRENT_TIMESTAMP | 创建时间                        |
 | updated_at    | DATETIME     | NOT NULL         | CURRENT_TIMESTAMP | 更新时间                        |
 
@@ -126,6 +127,25 @@
 | **void_at**     | DATETIME     | NULL                                             | NULL              | **作废时间**                    |
 | **void_by**     | INT       | **FK (`fk_return_record_void_by`)**<br>NULL      | NULL              | **作废操作人（关联 `sys_user.id`）** |
 | **void_reason** | VARCHAR(255) | NULL                                             | NULL              | **作废原因（必填，用于审计）**           |
+
+### 1.7 登出吊销表 (`revoked_token`)
+
+持久化已登出 Token 的 `jti`，避免服务重启或多实例部署后旧 Token 恢复可用；过期记录在登出时顺带清理。
+
+| 字段名 | 数据类型 | 约束/键 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| **jti** | VARCHAR(64) | PK | - | Token 唯一标识（无 jti 时取 Token 的 SHA-256） |
+| expires_at | DATETIME | NOT NULL, Index | - | Token 过期时间（Unix 时间戳换算） |
+| created_at | DATETIME | NOT NULL | CURRENT_TIMESTAMP | 记录创建时间 |
+
+### 1.8 查询索引
+
+- `borrow_order`：`(user_id, submit_at DESC)`、`(status, due_date)`、`(submit_at)`
+- `borrow_order_item`：唯一约束 `(order_id, item_id)`（同时覆盖按 `order_id` 查询）、`(item_id)`
+- `return_record`：`(order_id)`、`(return_at)`、`(item_id)`
+- `revoked_token`：`(expires_at)`
+
+> 表结构以 `packages/server/prisma/schema.prisma` 为准；已有数据库升级使用 `packages/server/prisma/manual/20270101-auth-and-indexes.sql`。
 
 ## 数据流转说明
 

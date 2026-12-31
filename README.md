@@ -60,6 +60,8 @@ equipment-manager/
 | `DATABASE_URL` | PostgreSQL 连接字符串，例如 `postgresql://用户名:密码@localhost:5432/数据库名?schema=public` |
 | `JWT_SECRET` | 登录令牌签名密钥，至少 32 字节；修改后所有已登录会话都会失效 |
 | `PORT` | 服务监听端口，默认 `3000` |
+| `TRUST_PROXY` | 反向代理层数（如 `1`、`2` 或 `loopback`）；部署在 nginx / Cloudflare 后用于限流获取真实客户端 IP，直连部署留空 |
+| `CORS_ORIGIN` | 允许跨域访问的前端来源，多个用逗号分隔；前后端同源部署时留空，不发送 CORS 头 |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` / `ADMIN_NAME` | 仅在执行创建首个管理员命令时使用，创建完成后可从 `.env` 移除 |
 
 ## 快速开始
@@ -133,9 +135,12 @@ pnpm --filter server start
 ```bash
 git fetch && git reset --hard origin/develop
 pnpm install && pnpm build
+# 已有数据库需先执行一次本次增量 SQL（可重复执行）
+pnpm --filter server exec prisma db execute --file prisma/manual/20270101-auth-and-indexes.sql
 # 重启后端进程
 ```
-更新后访问 `/api/health`，确认返回的 `startedAt` 已变化，表示新进程生效。
+> 本次更新包含用户表字段、登出黑名单表与借还查询索引，需要执行上面的增量 SQL（新库直接 `pnpm db:push` 即可）。该脚本只做新增，不会改动已有列类型。
+更新后访问 `/api/health`，返回 `{"status":"ok"}` 表示服务正常；如需确认新进程已生效，用管理员 token 访问 `/api/health/details` 查看 `startedAt` 是否变化。
 
 4. 数据库备份：建议每天用 `pg_dump` 备份一次并保留最近若干份，例如：
 ```bash
@@ -144,8 +149,10 @@ pg_dump "$DATABASE_URL" -Fc -f backup-$(date +%Y%m%d).dump
 
 ## 常见问题
 
-- **登录后很快提示重新登录**：检查 `.env` 中的 `JWT_SECRET` 是否被改动；改后旧令牌全部失效，重新登录即可。
+- **登录后很快提示重新登录**：检查 `.env` 中的 `JWT_SECRET` 是否被改动；改后旧令牌全部失效，重新登录即可。管理员停用账号或重置密码后，该账号此前签发的令牌也会立即失效（重新启用后旧令牌同样不可用）。
 - **成员忘记密码**：管理员在「人员管理」中找到该成员，使用「重置密码」。
+- **误建的器材/分类/账号可以删除吗**：系统为保留借还审计，没有提供物理删除，只能用「停用」隐藏；停用后不可再被借用，历史单据仍可追溯。工作台「启用器材」只统计启用中的器材，器材导出包含状态列。
+- **提示尝试次数过多**：登录同一账号 15 分钟内失败 5 次、或同 IP 注册 1 小时内超过 10 次会被暂时限制并返回 429，稍后再试即可；反代部署请正确配置 `.env` 中的 `TRUST_PROXY`。
 - **器材无法启用**：先确认所属分类处于启用状态；停用分类前需要先停用或移走其下的器材与子分类。
 - **页面白屏或提示资源已更新**：前端发版后旧页面可能引用不存在的静态资源，刷新页面即可加载最新版本。
 - **接口说明**：完整接口和错误码见 `documents/api.md`。
