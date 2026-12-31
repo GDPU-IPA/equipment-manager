@@ -104,6 +104,7 @@ const ERROR_TEXT: Record<string, string> = {
   invalid_due_date: '应还时间格式不正确',
   invalid_date_range: '时间范围格式不正确，开始日期不能晚于结束日期',
   invalid_date_field: '时间筛选字段不正确',
+  invalid_days: '趋势天数需为 1–30 的整数',
   borrow_cannot_edit_due_date: '只有借用中或部分归还的订单可以修改应还时间',
   due_date_cannot_be_in_the_past: '应还时间不能早于当前时间',
   due_date_out_of_range: '应还时间不能超过 10 年后',

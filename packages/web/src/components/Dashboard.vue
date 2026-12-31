@@ -3,21 +3,27 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
-  Collection,
+  ArrowRight,
+  CircleCheck,
+  Clock,
   DocumentChecked,
-  Monitor,
   Refresh,
-  Setting,
-  ShoppingCart,
   Tickets,
-  User,
+  Warning,
 } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { formatDateValue } from '../date-range'
+import { formatShort, overdueText, type OrderCounts, type OrderListData, type OrderSummary } from '../order'
 import { currentUser } from '../session'
-import type { OrderCounts, OrderListData, OrderSummary } from '../order'
+
+interface TrendDay {
+  date: string
+  submitted: number
+  returned: number
+}
 
 const EMPTY_COUNTS: OrderCounts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0, overdue: 0 }
+const TREND_DAYS = 7
 
 const router = useRouter()
 const equipmentTotal = ref(0)
@@ -25,8 +31,14 @@ const userTotal = ref(0)
 const categoryTotal = ref(0)
 const ownCounts = ref<OrderCounts>({ ...EMPTY_COUNTS })
 const approvalCounts = ref<OrderCounts>({ ...EMPTY_COUNTS })
+const overduePreview = ref<OrderSummary[]>([])
+const loaded = ref(false)
 const loading = ref(false)
 const error = ref('')
+const dueSoonCount = ref(0)
+const trend = ref<TrendDay[]>([])
+const trendLoading = ref(false)
+const trendFailed = ref(false)
 const monthlyLoading = ref(false)
 const monthlyLoaded = ref(false)
 const monthlyError = ref('')
@@ -36,108 +48,132 @@ const monthly = ref({
   topItems: [] as Array<{ item_id: number; name: string; qty: number }>,
 })
 const monthRange = ref({ start: '', end: '' })
-const monthRangeLabel = computed(() =>
-  monthRange.value.start ? `${monthRange.value.start} 至 ${monthRange.value.end}` : '')
-const dueSoonCount = ref(0)
+const todayText = ref(formatToday())
 let dueSoonReq = 0
+let trendReq = 0
+
+function formatToday() {
+  return new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
+}
 
 const isAdmin = computed(() => currentUser.value?.role === 'admin')
 const visibleCounts = computed(() => isAdmin.value ? approvalCounts.value : ownCounts.value)
-const pendingApprovals = computed(() => visibleCounts.value.pending)
-const ownPending = computed(() => ownCounts.value.pending)
+const scopeBase = computed(() => isAdmin.value ? '/borrows' : '/my-borrows')
+const overdueTo = computed(() => `${scopeBase.value}?scope=overdue`)
+const monthRangeLabel = computed(() => (
+  monthRange.value.start ? `${monthRange.value.start} 至 ${monthRange.value.end}` : ''
+))
+const topItemsText = computed(() => monthly.value.topItems.map(item => `${item.name} ${item.qty} 件`).join('、'))
 
-const stats = computed(() => {
-  const hint = pendingApprovals.value > 0
-    ? `待审批 ${pendingApprovals.value}`
-    : visibleCounts.value.overdue > 0
-      ? `已逾期 ${visibleCounts.value.overdue}`
-      : dueSoonCount.value > 0
-        ? `24 小时内到期 ${dueSoonCount.value}`
-        : visibleCounts.value.borrowed > 0 ? `借出中 ${visibleCounts.value.borrowed}` : ''
-  const list = [
-    { key: 'equipment', label: '启用器材', value: equipmentTotal.value, icon: Monitor, hint: '' },
-    { key: 'orders', label: '借用订单', value: visibleCounts.value.all, icon: Tickets, hint },
-  ]
-  if (isAdmin.value) list.push({ key: 'users', label: '用户数量', value: userTotal.value, icon: User, hint: '' })
-  list.push({ key: 'category', label: '启用分类', value: categoryTotal.value, icon: Collection, hint: '' })
-  return list
+// 页头下的概况行：日期 + 静态概况，替代原来占一整排的静态统计卡
+const overviewLine = computed(() => {
+  const parts = [todayText.value]
+  if (loaded.value) {
+    parts.push(`启用器材 ${equipmentTotal.value}`, `启用分类 ${categoryTotal.value}`)
+    if (isAdmin.value) parts.push(`成员 ${userTotal.value}`)
+  }
+  return parts.join(' · ')
 })
 
-const banner = computed(() => {
-  if (pendingApprovals.value > 0) {
-    return isAdmin.value
-      ? {
-        title: `有 ${pendingApprovals.value} 条借用申请等待审批`,
-        sub: '审批通过后立即扣减可用库存',
-        action: '去处理',
-        to: '/borrows',
-      }
-      : {
-        title: `你有 ${pendingApprovals.value} 条借用申请等待审批`,
-        sub: '管理员通过后即可领取器材',
-        action: '查看进度',
-        to: '/my-borrows',
-      }
-  }
-  if (visibleCounts.value.overdue > 0) {
-    return isAdmin.value
-      ? {
-        title: `有 ${visibleCounts.value.overdue} 条借用已逾期未还`,
-        sub: '可在借用审批页「已逾期」中查看并跟进归还',
-        action: '去查看',
-        to: '/borrows',
-      }
-      : {
-        title: `你有 ${visibleCounts.value.overdue} 条借用已逾期`,
-        sub: '请尽快归还器材，或联系管理员处理',
-        action: '去查看',
-        to: '/my-borrows',
-      }
-  }
-  if (dueSoonCount.value > 0) {
-    return isAdmin.value
-      ? {
-        title: `有 ${dueSoonCount.value} 条借用将在 24 小时内到期`,
-        sub: '请提醒成员按时归还',
-        action: '去查看',
-        to: '/borrows',
-      }
-      : {
-        title: `你有 ${dueSoonCount.value} 条借用将在 24 小时内到期`,
-        sub: '请按时归还器材',
-        action: '去查看',
-        to: '/my-borrows',
-      }
-  }
-  return null
-})
-
-const quickLinks = computed(() => {
-  const links = [
-    { path: '/borrows/new', label: '借用器材', desc: '挑选器材加入清单后提交申请', icon: ShoppingCart, badge: '' },
+// 可行动的待办：整卡可点击，直达对应队列（管理员去借用审批，普通用户去我的借用）
+const todos = computed(() => {
+  const counts = visibleCounts.value
+  const mine = !isAdmin.value
+  return [
     {
-      path: '/my-borrows',
-      label: '我的借用',
-      desc: '查看自己提交的申请进度与应还时间',
-      icon: Tickets,
-      badge: ownPending.value > 0 ? `待审批 ${ownPending.value}` : '',
+      key: 'pending',
+      label: '待审批',
+      value: counts.pending,
+      icon: DocumentChecked,
+      tone: 'primary',
+      note: counts.pending > 0 ? (mine ? '等待管理员审批' : '等待处理的申请') : '没有待审批的申请',
+      to: `${scopeBase.value}?scope=pending`,
+      action: mine ? '查看进度' : '去审批',
     },
-    ...(isAdmin.value ? [
-      {
-        path: '/borrows',
-        label: '借用审批',
-        desc: '审批借用申请、登记归还并查看历史',
-        icon: DocumentChecked,
-        badge: pendingApprovals.value > 0 ? `待审批 ${pendingApprovals.value}` : '',
-      },
-      { path: '/item', label: '器材管理', desc: '调整库存、启用或停用器材', icon: Monitor, badge: '' },
-      { path: '/categories', label: '器材分类', desc: '维护分类层级与启停', icon: Collection, badge: '' },
-      { path: '/users', label: '人员管理', desc: '成员资料、启停与角色调整', icon: User, badge: '' },
-    ] : []),
-    { path: '/account', label: '账号信息', desc: '修改个人资料与登录密码', icon: Setting, badge: '' },
+    {
+      key: 'overdue',
+      label: '已逾期',
+      value: counts.overdue,
+      icon: Warning,
+      tone: 'danger',
+      note: counts.overdue > 0 ? '逾期未还，及时跟进' : '没有逾期未还的订单',
+      to: `${scopeBase.value}?scope=overdue`,
+      action: '去查看',
+    },
+    {
+      key: 'dueSoon',
+      label: '24 小时内到期',
+      value: dueSoonCount.value,
+      icon: Clock,
+      tone: 'warning',
+      note: dueSoonCount.value > 0 ? '即将到期，可提醒归还' : '近 24 小时无到期',
+      to: `${scopeBase.value}?scope=borrowed`,
+      action: '去查看',
+    },
+    {
+      key: 'borrowed',
+      label: '借出中',
+      value: counts.borrowed,
+      icon: Tickets,
+      tone: 'neutral',
+      note: counts.borrowed > 0 ? '借用中或部分归还' : '当前没有借出中的订单',
+      to: `${scopeBase.value}?scope=borrowed`,
+      action: '去查看',
+    },
   ]
-  return links
 })
+
+const trendTotals = computed(() => trend.value.reduce((sum, day) => ({
+  submitted: sum.submitted + day.submitted,
+  returned: sum.returned + day.returned,
+}), { submitted: 0, returned: 0 }))
+const trendMax = computed(() => Math.max(1, ...trend.value.map(day => Math.max(day.submitted, day.returned))))
+const trendEmpty = computed(() => (
+  !trendLoading.value && !trendFailed.value
+  && trendTotals.value.submitted === 0 && trendTotals.value.returned === 0
+))
+
+function barHeight(value: number) {
+  if (value <= 0) return '0%'
+  return `${Math.max(10, Math.round((value / trendMax.value) * 100))}%`
+}
+
+function dayLabel(date: string, index: number) {
+  if (index === trend.value.length - 1) return '今天'
+  return date.slice(5).replace('-', '/')
+}
+
+function overdueItems(order: OrderSummary) {
+  return order.items.map(line => `${line.item_name} ×${line.borrow_qty}`).join('、')
+}
+
+function overdueTitle(order: OrderSummary) {
+  const parts: string[] = []
+  if (isAdmin.value) parts.push(`${order.user_name}（${order.username}）`)
+  parts.push(overdueItems(order))
+  parts.push(order.due_date ? `应还 ${formatShort(order.due_date)}` : '未设置应还时间')
+  if (order.remark) parts.push(`备注：${order.remark}`)
+  return parts.join(' · ')
+}
+
+async function loadTrend() {
+  const req = ++trendReq
+  trendLoading.value = true
+  trendFailed.value = false
+  try {
+    const { data } = await api.get<ApiResponse<{ days: number; list: TrendDay[] }>>('/borrows/trend', {
+      params: { days: TREND_DAYS },
+    })
+    if (req !== trendReq) return
+    trend.value = data.data.list
+  } catch {
+    if (req !== trendReq) return
+    trendFailed.value = true
+    trend.value = []
+  } finally {
+    if (req === trendReq) trendLoading.value = false
+  }
+}
 
 async function loadMonthly() {
   monthlyLoading.value = true
@@ -180,7 +216,7 @@ async function loadMonthly() {
     }
     const topItems = [...totals.values()]
       .sort((a, b) => b.qty - a.qty || a.item_id - b.item_id)
-      .slice(0, 5)
+      .slice(0, 3)
     monthly.value = { submissions: active.length, borrowQty, topItems }
     monthlyLoaded.value = true
     if (orders.length < expected) monthlyError.value = '本月订单较多，仅统计了前 10000 条'
@@ -191,11 +227,6 @@ async function loadMonthly() {
   } finally {
     monthlyLoading.value = false
   }
-}
-
-function topPercent(qty: number) {
-  const max = monthly.value.topItems[0]?.qty || 1
-  return Math.max(8, Math.round((qty / max) * 100))
 }
 
 async function loadDueSoon() {
@@ -231,26 +262,28 @@ async function loadSummary(silent = false) {
   if (!silent) loading.value = true
   error.value = ''
   try {
-    const users = isAdmin.value
-      ? api.get<ApiResponse<PageData<unknown>>>('/user', { params: { pageSize: 1 } })
-      : null
-    const approvals = isAdmin.value
-      ? api.get<ApiResponse<{ counts: OrderCounts }>>('/borrows/orders', { params: { page: 1, pageSize: 1 } })
-      : null
-    const [equipmentSummary, ownOrders, categories, approvalResult, userResult] = await Promise.all([
+    const [equipmentSummary, ordersResult, categories, userResult] = await Promise.all([
       api.get<ApiResponse<{ total: number; disabled: number }>>('/equipments/summary'),
-      api.get<ApiResponse<{ counts: OrderCounts }>>('/borrows/orders', { params: { mine: 1, page: 1, pageSize: 1 } }),
+      api.get<ApiResponse<OrderListData>>('/borrows/orders', {
+        params: { page: 1, pageSize: 5, scope: 'overdue', ...(isAdmin.value ? {} : { mine: 1 }) },
+      }),
       api.get<ApiResponse<unknown[]>>('/categories'),
-      approvals,
-      users,
+      isAdmin.value
+        ? api.get<ApiResponse<PageData<unknown>>>('/user', { params: { pageSize: 1 } })
+        : Promise.resolve(null),
     ])
     equipmentTotal.value = Math.max(equipmentSummary.data.data.total - equipmentSummary.data.data.disabled, 0)
-    ownCounts.value = ownOrders.data.data.counts
-    approvalCounts.value = approvalResult ? approvalResult.data.data.counts : { ...EMPTY_COUNTS }
     categoryTotal.value = categories.data.data.length
     userTotal.value = userResult ? userResult.data.data.total : 0
+    const orders = ordersResult.data.data
+    overduePreview.value = orders.list
+    if (isAdmin.value) approvalCounts.value = orders.counts
+    else ownCounts.value = orders.counts
+    todayText.value = formatToday()
+    loaded.value = true
     void loadMonthly()
     void loadDueSoon()
+    void loadTrend()
   } catch (reason) {
     if (!silent) error.value = errorMessage(reason)
     else ElMessage.error(errorMessage(reason))
@@ -267,7 +300,7 @@ onMounted(() => loadSummary())
     <div class="page-head">
       <div>
         <h1>工作台</h1>
-        <p>{{ isAdmin ? '查看器材与借用概况，快速进入常用管理功能' : '查看可借器材与你的借用进度' }}</p>
+        <p class="overview-line">{{ overviewLine }}</p>
       </div>
       <el-button :loading="loading" @click="loadSummary()">
         <el-icon><Refresh /></el-icon>
@@ -277,380 +310,577 @@ onMounted(() => loadSummary())
 
     <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
 
-    <div v-if="banner" class="todo-banner">
-      <div class="todo-text">
-        <strong>{{ banner.title }}</strong>
-        <span>{{ banner.sub }}</span>
-      </div>
-      <el-button type="primary" @click="router.push(banner.to)">{{ banner.action }}</el-button>
+    <!-- 待办卡：整卡可点击，直接进入对应队列 -->
+    <div class="todo-grid">
+      <button v-for="todo in todos" :key="todo.key" type="button" class="todo-card"
+        :class="[`tone-${todo.tone}`, { 'has-items': todo.value > 0 }]"
+        :aria-label="`${todo.label} ${todo.value}，${todo.action}`" @click="router.push(todo.to)">
+        <span class="todo-icon"><el-icon :size="19"><component :is="todo.icon" /></el-icon></span>
+        <span class="todo-body">
+          <span class="todo-label">{{ todo.label }}</span>
+          <strong class="todo-value">{{ todo.value }}</strong>
+          <span class="todo-note">{{ todo.note }}</span>
+        </span>
+        <span class="todo-go" aria-hidden="true"><el-icon><ArrowRight /></el-icon></span>
+      </button>
     </div>
 
-    <div class="stat-grid" :class="{ 'cols-3': stats.length === 3 }">
-      <div v-for="stat in stats" :key="stat.key" class="stat-card">
-        <div class="stat-icon"><el-icon :size="20"><component :is="stat.icon" /></el-icon></div>
-        <div class="stat-info">
-          <span>{{ stat.label }}</span>
-          <strong>{{ stat.value }}</strong>
-          <em v-if="stat.hint">{{ stat.hint }}</em>
+    <div class="main-grid">
+      <section class="panel">
+        <header class="panel-head">
+          <div class="panel-title">
+            <strong>逾期未还</strong>
+            <span v-if="visibleCounts.overdue > 0" class="count-badge">{{ visibleCounts.overdue }}</span>
+            <span class="panel-sub">{{ isAdmin ? '全部成员' : '仅我的订单' }}</span>
+          </div>
+          <button type="button" class="panel-link" @click="router.push(overdueTo)">
+            查看全部<el-icon><ArrowRight /></el-icon>
+          </button>
+        </header>
+        <div v-if="!overduePreview.length" class="panel-empty">
+          <el-icon v-if="loaded" class="ok"><CircleCheck /></el-icon>
+          <span>{{ loaded ? '当前没有逾期未还的订单' : '正在加载…' }}</span>
         </div>
-      </div>
-    </div>
+        <ul v-else class="overdue-list">
+          <li v-for="order in overduePreview" :key="order.id" class="overdue-row" :title="overdueTitle(order)">
+            <span class="overdue-who">
+              <strong v-if="isAdmin">{{ order.user_name }}</strong>
+              <span class="overdue-items">{{ overdueItems(order) }}</span>
+            </span>
+            <span class="overdue-late">{{ overdueText(order.due_date) }}</span>
+          </li>
+        </ul>
+      </section>
 
-    <el-card shadow="never" class="monthly-card">
-      <template #header>
-        <div class="monthly-head">
-          <strong>本月概览</strong>
-          <span>{{ monthRangeLabel }} · {{ isAdmin ? '全部成员' : '仅统计我的订单' }}</span>
-        </div>
-      </template>
-      <div v-if="monthlyError && !monthlyLoaded" class="monthly-empty">{{ monthlyError }}</div>
-      <div v-else-if="monthlyLoading && !monthlyLoaded" class="monthly-empty">正在加载本月数据…</div>
-      <template v-else>
-        <div class="monthly-numbers">
-          <div class="monthly-num">
-            <span>本月申请</span>
-            <strong>{{ monthly.submissions }}</strong><em>单</em>
+      <section class="panel">
+        <header class="panel-head">
+          <div class="panel-title">
+            <strong>近 7 天借还趋势</strong>
+            <span class="panel-sub">{{ isAdmin ? '全部成员' : '仅我的订单' }}</span>
           </div>
-          <div class="monthly-num">
-            <span>本月借用</span>
-            <strong>{{ monthly.borrowQty }}</strong><em>件</em>
-          </div>
-        </div>
-        <div v-if="monthly.topItems.length" class="top-list">
-          <p class="top-title">热门器材 Top {{ monthly.topItems.length }}</p>
-          <div v-for="(row, index) in monthly.topItems" :key="row.item_id" class="top-row">
-            <span class="top-rank">{{ index + 1 }}</span>
-            <span class="top-name" :title="row.name">{{ row.name }}</span>
-            <div class="top-bar"><span :style="{ width: `${topPercent(row.qty)}%` }"></span></div>
-            <span class="top-qty">{{ row.qty }} 件</span>
-          </div>
-        </div>
-        <div v-else class="monthly-empty">本月还没有已通过的借用记录</div>
-        <p v-if="monthlyLoaded && monthlyError" class="monthly-empty">{{ monthlyError }}</p>
-      </template>
-    </el-card>
-
-    <el-card shadow="never">
-      <template #header><strong>快捷入口</strong></template>
-      <div class="quick-grid">
-        <button v-for="link in quickLinks" :key="link.path" type="button" class="quick-tile" @click="router.push(link.path)">
-          <span class="quick-icon"><el-icon :size="19"><component :is="link.icon" /></el-icon></span>
-          <span class="quick-text">
-            <strong>{{ link.label }}<em v-if="link.badge">{{ link.badge }}</em></strong>
-            <span>{{ link.desc }}</span>
+          <span v-if="!trendEmpty && !trendFailed && trend.length" class="trend-total">
+            申请 {{ trendTotals.submitted }} · 归还 {{ trendTotals.returned }}
           </span>
-        </button>
-      </div>
-    </el-card>
+        </header>
+        <div v-if="trendLoading && !trend.length" class="panel-empty">正在统计…</div>
+        <div v-else-if="trendFailed && !trend.length" class="panel-empty">趋势暂时无法加载，请稍后刷新</div>
+        <div v-else-if="trendEmpty" class="panel-empty">近 7 天还没有申请或归还记录</div>
+        <template v-else>
+          <div class="trend-chart" role="img"
+            :aria-label="`近 7 天申请 ${trendTotals.submitted} 单，归还 ${trendTotals.returned} 件`">
+            <div v-for="(day, index) in trend" :key="day.date" class="trend-col"
+              :title="`${day.date}：申请 ${day.submitted} 单 · 归还 ${day.returned} 件`">
+              <div class="trend-bars">
+                <span class="trend-bar is-submit" :style="{ height: barHeight(day.submitted) }"></span>
+                <span class="trend-bar is-return" :style="{ height: barHeight(day.returned) }"></span>
+              </div>
+              <span class="trend-day" :class="{ today: index === trend.length - 1 }">{{ dayLabel(day.date, index) }}</span>
+            </div>
+          </div>
+          <div class="trend-legend">
+            <span><i class="dot is-submit"></i>申请（单）</span>
+            <span><i class="dot is-return"></i>归还（件）</span>
+          </div>
+        </template>
+      </section>
+    </div>
+
+    <div class="month-line">
+      <strong>本月概览</strong>
+      <span v-if="monthRangeLabel" class="month-range">{{ monthRangeLabel }}</span>
+      <template v-if="monthlyLoaded">
+        <span>申请 <b>{{ monthly.submissions }}</b> 单</span>
+        <span>借出 <b>{{ monthly.borrowQty }}</b> 件</span>
+        <span v-if="monthly.topItems.length" class="month-top">热门：{{ topItemsText }}</span>
+        <span v-if="monthlyError" class="month-warn">{{ monthlyError }}</span>
+      </template>
+      <span v-else-if="monthlyError" class="month-warn">{{ monthlyError }}</span>
+      <span v-else-if="monthlyLoading" class="month-loading">正在统计…</span>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.todo-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-  padding: 14px 16px;
-  border: 1px solid var(--app-primary-border-soft);
-  border-radius: 14px;
-  background: var(--app-surface-tint);
+.overview-line {
+  font-size: 12.5px;
+  color: var(--app-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.todo-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.todo-text strong {
-  font-size: 14px;
-  color: var(--app-primary);
-}
-
-.todo-text span {
-  font-size: 12px;
-  color: var(--app-text-muted);
-}
-
-.stat-grid {
+.todo-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 16px;
-}
-
-.stat-grid.cols-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.stat-card {
-  display: flex;
-  align-items: center;
   gap: 12px;
-  padding: 16px;
+  margin-bottom: 14px;
+}
+
+.todo-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
   border: 1px solid var(--app-border);
   border-radius: 14px;
   background: var(--app-surface);
   box-shadow: var(--app-shadow-xs);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.stat-icon {
-  width: 42px;
-  height: 42px;
+.todo-card:hover {
+  border-color: var(--app-primary-border);
+  box-shadow: var(--app-shadow-md);
+}
+
+.todo-card:focus-visible {
+  outline: 2px solid var(--app-primary-border);
+  outline-offset: 2px;
+}
+
+.todo-icon {
+  width: 40px;
+  height: 40px;
   border-radius: 12px;
-  background: var(--app-primary-soft);
-  color: var(--app-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  background: var(--app-surface-muted);
+  color: var(--app-text-muted);
 }
 
-.stat-info {
+.todo-body {
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
 }
 
-.stat-info span {
+.todo-label {
   font-size: 12px;
   color: var(--app-muted);
 }
 
-.stat-info strong {
+.todo-value {
   font-size: 24px;
   font-weight: 600;
-  line-height: 1.25;
-  color: var(--app-text-strong);
-}
-
-.stat-info em {
-  font-style: normal;
-  font-size: 11px;
-  color: var(--app-warning-text);
-}
-
-.monthly-card {
-  margin-bottom: 16px;
-}
-
-.monthly-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.monthly-head span {
-  font-size: 12px;
+  line-height: 1.2;
   color: var(--app-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.monthly-numbers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.monthly-num {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  padding: 10px 14px;
-  border: 1px solid var(--app-border);
-  border-radius: 12px;
-  background: var(--app-surface-soft);
-}
-
-.monthly-num span {
-  margin-right: 6px;
-  font-size: 12px;
-  color: var(--app-muted);
-}
-
-.monthly-num strong {
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--app-text-strong);
-}
-
-.monthly-num em {
-  font-style: normal;
-  font-size: 12px;
-  color: var(--app-muted);
-}
-
-.top-title {
-  margin: 0 0 8px;
-  font-size: 13px;
-  color: var(--app-text-secondary);
-}
-
-.top-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 0;
-  font-size: 13px;
-}
-
-.top-rank {
-  width: 18px;
-  text-align: center;
-  font-size: 12px;
-  font-weight: 600;
+.todo-note {
+  font-size: 11.5px;
   color: var(--app-text-muted);
-  flex-shrink: 0;
-}
-
-.top-name {
-  width: 180px;
-  flex-shrink: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--app-text);
 }
 
-.top-bar {
-  flex: 1;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--app-surface-muted);
-  overflow: hidden;
+.todo-go {
+  display: inline-flex;
+  color: var(--app-text-faint);
+  transition: transform 0.15s ease, color 0.15s ease;
 }
 
-.top-bar span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--app-primary-fill);
-}
-
-.top-qty {
-  width: 52px;
-  flex-shrink: 0;
-  text-align: right;
-  font-size: 12px;
-  color: var(--app-text-tertiary);
-}
-
-.monthly-empty {
-  font-size: 13px;
-  color: var(--app-muted);
-  padding: 6px 0;
-}
-
-.quick-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 10px;
-}
-
-.quick-tile {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--app-border);
-  border-radius: 12px;
-  background: var(--app-surface);
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.quick-tile:hover {
-  border-color: var(--app-primary-border);
-  background: var(--app-surface-soft);
-}
-
-.quick-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--app-surface-muted);
+.todo-card:hover .todo-go {
   color: var(--app-primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  transform: translateX(2px);
 }
 
-.quick-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+/* 有数字时按状态着色；为 0 时保持弱化的灰态 */
+.todo-card.has-items .todo-value {
+  color: var(--app-text-strong);
 }
 
-.quick-text strong {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  color: var(--app-text);
+.todo-card.tone-primary.has-items {
+  border-color: var(--app-primary-border-soft);
 }
 
-.quick-text strong em {
-  font-style: normal;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 1px 6px;
-  border-radius: 999px;
+.todo-card.tone-primary.has-items .todo-icon {
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
+}
+
+.todo-card.tone-primary.has-items .todo-value {
+  color: var(--app-primary);
+}
+
+.todo-card.tone-danger.has-items {
+  border-color: var(--app-danger-border);
+}
+
+.todo-card.tone-danger.has-items .todo-icon {
+  background: var(--app-danger-soft);
+  color: var(--app-danger-text);
+}
+
+.todo-card.tone-danger.has-items .todo-value {
+  color: var(--app-danger-text);
+}
+
+.todo-card.tone-warning.has-items .todo-icon {
   background: var(--app-warning-soft);
   color: var(--app-warning-text);
 }
 
-.quick-text span {
+.todo-card.tone-warning.has-items .todo-value {
+  color: var(--app-warning-text);
+}
+
+.todo-card.tone-neutral.has-items .todo-icon {
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
+}
+
+.main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 14px;
+  align-items: start;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--app-border);
+  border-radius: 14px;
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow-xs);
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  margin-bottom: 10px;
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.panel-title strong {
+  font-size: 14px;
+  color: var(--app-text-strong);
+}
+
+.panel-sub {
   font-size: 12px;
   color: var(--app-muted);
+}
+
+.count-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--app-danger-soft);
+  color: var(--app-danger-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.panel-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 4px 6px;
+  margin-right: -6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-primary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.panel-link:hover {
+  background: var(--app-primary-soft);
+}
+
+.panel-link .el-icon {
+  font-size: 12px;
+}
+
+.panel-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 0 8px;
+  font-size: 13px;
+  color: var(--app-text-muted);
+}
+
+.panel-empty .ok {
+  font-size: 16px;
+  color: var(--app-success-text);
+}
+
+.overdue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.overdue-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--app-divider);
+  font-size: 13px;
+}
+
+.overdue-row:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.overdue-who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.overdue-who strong {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--app-text-strong);
+  white-space: nowrap;
+}
+
+.overdue-items {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--app-text-secondary);
+}
+
+.overdue-late {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-danger-text);
+  white-space: nowrap;
+}
+
+.trend-total {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--app-text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 108px;
+  padding-top: 4px;
+}
+
+.trend-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+}
+
+.trend-bars {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  border-bottom: 1px solid var(--app-divider);
+}
+
+.trend-bar {
+  width: 10px;
+  max-width: 30%;
+  border-radius: 3px 3px 0 0;
+  transition: height 0.2s ease;
+}
+
+.trend-bar.is-submit {
+  background: var(--app-primary-fill);
+}
+
+.trend-bar.is-return {
+  background: var(--app-success);
+}
+
+.trend-day {
+  font-size: 11px;
+  color: var(--app-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-day.today {
+  color: var(--app-primary);
+  font-weight: 600;
+}
+
+.trend-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--app-text-muted);
+}
+
+.trend-legend .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 2px;
+}
+
+.dot.is-submit {
+  background: var(--app-primary-fill);
+}
+
+.dot.is-return {
+  background: var(--app-success);
+}
+
+.month-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: var(--app-surface-soft);
+  font-size: 13px;
+  color: var(--app-text-secondary);
+}
+
+.month-line strong {
+  font-size: 13px;
+  color: var(--app-text-strong);
+}
+
+.month-range {
+  font-size: 12px;
+  color: var(--app-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.month-line b {
+  font-weight: 600;
+  color: var(--app-text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.month-top {
+  flex: 1 1 220px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.month-loading {
+  color: var(--app-muted);
+}
+
+.month-warn {
+  font-size: 12px;
+  color: var(--app-warning-text);
+}
+
 @media (max-width: 1100px) {
-  .stat-grid,
-  .stat-grid.cols-3 {
+  .todo-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .main-grid {
+    grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 768px) {
-  .stat-grid {
+  .todo-grid {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .todo-card {
+    grid-template-columns: auto 1fr;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 12px;
+  }
+
+  .todo-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .todo-value {
+    font-size: 21px;
+  }
+
+  .todo-go {
+    display: none;
+  }
+
+  .main-grid {
     gap: 10px;
     margin-bottom: 12px;
   }
 
-  .stat-card {
+  .panel {
     padding: 12px;
-    gap: 9px;
   }
 
-  .stat-icon {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
+  .trend-chart {
+    height: 92px;
+    gap: 2px;
   }
 
-  .stat-info strong {
-    font-size: 21px;
+  .month-line {
+    padding: 10px 12px;
+    font-size: 12.5px;
   }
 
-  .quick-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .top-name {
-    width: 110px;
+  .month-top {
+    flex-basis: 100%;
   }
 }
 </style>

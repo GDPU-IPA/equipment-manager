@@ -168,6 +168,7 @@
 | :--- | :--- | :--- | :--- |
 | 申请借用 | POST | `/api/borrows` | 用户提交借用申请（支持多器材） |
 | 订单队列 | GET | `/api/borrows/orders` | 按订单分页返回；管理员默认查全部订单（含本人），`mine=1` 仅查自己的订单；含各状态数量 |
+| 借还趋势 | GET | `/api/borrows/trend` | 工作台用：近 N 天（含今天）每日申请单数与归还件数，按东八区自然日统计；管理员看全员，普通用户仅本人 |
 | 获取借用明细 | GET | `/api/borrows` | 旧版按订单明细返回（用户查自己的，管理员查所有，支持状态筛选）|
 | 借用详情 | GET | `/api/borrows/{id}` | 查看订单详情、**各器材的归还进度明细**及归还流水 |
 | 审批借用 | PATCH | `/api/borrows/{id}/approve`| **管理员**审批通过，触发库存扣减与状态变更 |
@@ -191,6 +192,20 @@
 | q | string | 否 | 关键字搜索（`trim` 后最长 50 字，超出按前 50 字截取）：纯数字时同时匹配订单号，并匹配借用人学号/工号、姓名与订单内器材名称（不区分大小写，`%`、`_`、`\` 按字面匹配）；与 `scope`、`start/end` 为「且」关系 |
 
 响应 `data`：`{ list, page, pageSize, total, scope, counts }`。不传 `scope` 时 `scope` 自动选择：有待审批取 `pending`，否则有借出中取 `borrowed`，否则 `all`；`counts` 为 `{ all, pending, borrowed, returned, cancelled, overdue }`，按当前用户可见范围、`start/end` 时间范围（含 `date_field` 口径）与关键字 `q` 统计（未设置应还时间的订单不计入 `overdue`）。排序：`pending` 按提交时间升序，`overdue` 按应还时间升序，其余情况 `date_field=due` 时按应还时间降序（未设置应还时间的排在最后），否则按提交时间降序。`list` 中每笔订单包含：`id`、`user_id`、`status`、`submit_at`、`confirm_at`、`due_date`、`last_return_at`（最近一次有效归还时间，未归还过为 `null`，已作废的归还流水不计入）、`remark`、`username`、`user_name`，以及 `items` 器材明细及当前库存：`item_id`、`item_name`、`borrow_qty`、`returned_qty`、`available_stock`、`total_stock`、`item_status`（器材状态：1-启用，0-停用）。
+
+### 0.1 借还趋势 (`GET /api/borrows/trend`)
+> 供前端工作台「近 7 天借还趋势」使用：按东八区自然日统计近 N 天（含今天）每日的申请单数与归还件数。
+
+| 查询参数 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- |
+| days | int | 否 | 统计天数（含今天），1–30，默认 7；非整数、越界或非数字返回 400 `invalid_days` |
+
+响应 `data`：`{ days, list }`，`list` 固定按日期升序返回 `days` 项，每项为 `{ date, submitted, returned }`：
+- `date`：`YYYY-MM-DD`（东八区自然日，最后一项为今天）；
+- `submitted`：当日提交的借用申请单数（含后续被取消的申请）；
+- `returned`：当日未作废归还流水的归还件数之和（`is_void = 0`）。
+
+数据范围：管理员统计全部成员；非管理员只统计本人提交的申请与本人订单的归还记录。
 
 ### 1. 申请借用 (`POST /api/borrows`)
 | 字段 | 类型 | 必填 | 说明 | 示例 |
@@ -388,6 +403,7 @@
 | `invalid_due_date` | 应还时间格式不正确 |
 | `invalid_date_range` | 时间范围格式不正确，开始日期不能晚于结束日期 |
 | `invalid_date_field` | 时间筛选口径不合法（仅支持 `submit` / `due`） |
+| `invalid_days` | 趋势统计天数不合法（需为 1–30 的整数） |
 | `borrow_cannot_edit_due_date` | 只有借用中或部分归还的订单可以修改应还时间 |
 | `due_date_cannot_be_in_the_past` | 应还时间不能早于当前时间 |
 | `due_date_out_of_range` | 应还时间不能超过 10 年后 |

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Refresh, ShoppingCart, Tickets } from '@element-plus/icons-vue'
 import { api, type ApiResponse } from '../api'
 import { saveBorrowDraft } from '../borrow-draft'
-import type { OrderSummary, Scope } from '../order'
+import { SCOPES, type OrderSummary, type Scope } from '../order'
 import { useOrderList } from '../order-list'
 import { currentUser } from '../session'
 import DateRangeFilter from './DateRangeFilter.vue'
@@ -23,10 +23,25 @@ interface EquipmentDetail {
 }
 
 const router = useRouter()
+const route = useRoute()
 const {
   scope, dateRange, keyword, counts, orders, page, pageSize, total, loading, error, cancellingId,
-  loadOrders, selectScope, cancelOrder,
+  loadOrders, selectScope, lockScope, cancelOrder,
 } = useOrderList({ mine: true, isBusy: () => detailVisible.value })
+
+function changeScope(next: Scope) {
+  selectScope(next)
+  if (route.query.scope !== next) {
+    void router.replace({ query: { ...route.query, scope: next } })
+  }
+}
+
+// 手动改地址栏或浏览器前进/后退时同步当前队列；切标签触发的 replace 因值相同会在这里跳过
+watch(() => route.query.scope, (raw) => {
+  if (typeof raw !== 'string' || raw === scope.value) return
+  if (!SCOPES.some(item => item.key === raw)) return
+  selectScope(raw as Scope)
+})
 
 const EMPTY_TEXT: Record<Scope, string> = {
   all: '还没有提交过借用申请',
@@ -90,7 +105,15 @@ function openDetail(order: OrderSummary) {
   detailVisible.value = true
 }
 
-onMounted(() => loadOrders())
+onMounted(() => {
+  // 支持从工作台待办卡通过 /my-borrows?scope=overdue 直接定位到指定队列
+  const fromQuery = typeof route.query.scope === 'string' ? route.query.scope : ''
+  if (fromQuery && SCOPES.some(item => item.key === fromQuery)) {
+    lockScope()
+    scope.value = fromQuery as Scope
+  }
+  void loadOrders()
+})
 </script>
 
 <template>
@@ -113,7 +136,7 @@ onMounted(() => loadOrders())
     </div>
 
     <el-card shadow="never">
-      <OrderTabs :scope="scope" :counts="counts" @select="selectScope" />
+      <OrderTabs :scope="scope" :counts="counts" @select="changeScope" />
       <DateRangeFilter v-model="dateRange" />
       <KeywordFilter v-model="keyword" />
 
@@ -126,10 +149,10 @@ onMounted(() => loadOrders())
         <el-icon :size="34"><Tickets /></el-icon>
         <p>{{ keyword.trim() ? '没有符合条件的订单' : EMPTY_TEXT[scope] }}</p>
         <el-button v-if="!keyword.trim() && scope === 'all'" type="primary" size="small" @click="router.push('/borrows/new')">去借用器材</el-button>
-        <el-button v-else-if="scope === 'pending' && counts.borrowed > 0" size="small" @click="selectScope('borrowed')">
+        <el-button v-else-if="scope === 'pending' && counts.borrowed > 0" size="small" @click="changeScope('borrowed')">
           查看借出中的 {{ counts.borrowed }} 条
         </el-button>
-        <el-button v-else-if="scope === 'borrowed' && counts.pending > 0" size="small" @click="selectScope('pending')">
+        <el-button v-else-if="scope === 'borrowed' && counts.pending > 0" size="small" @click="changeScope('pending')">
           查看待审批的 {{ counts.pending }} 条
         </el-button>
       </div>
