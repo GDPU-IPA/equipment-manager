@@ -111,6 +111,7 @@ const ERROR_TEXT: Record<string, string> = {
   items_must_contain_unique_positive_quantities: '借用器材与数量不合法',
   returns_must_contain_unique_positive_quantities_and_valid_conditions: '归还信息不合法',
   remark_must_be_at_most_255_characters: '备注不能超过 255 个字符',
+  damage_remark_is_required: '损坏或遗失归还请填写情况说明',
   return_record_not_found: '归还流水不存在',
   return_record_already_void: '该归还流水已作废',
   return_record_cannot_be_reversed: '该归还流水无法作废',

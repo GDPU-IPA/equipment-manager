@@ -561,6 +561,10 @@ router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => 
     res.status(400).json({ code: 400, msg: 'remark_must_be_at_most_255_characters', data: null });
     return;
   }
+  if (returns.some((item) => item.item_condition === 3 && !(item.remark ?? '').trim())) {
+    res.status(400).json({ code: 400, msg: 'damage_remark_is_required', data: null });
+    return;
+  }
 
   try {
     const result = await prisma.$transaction(async (tx) => {
