@@ -55,22 +55,39 @@ export class WindowLimiter {
     private readonly windowMs: number,
   ) {}
 
-  consume(key: string): { allowed: boolean; retryAfterSeconds: number } {
-    const now = Date.now();
-    if (this.entries.size >= 1000) {
-      for (const [entryKey, entry] of this.entries) {
-        if (entry.resetAt <= now) this.entries.delete(entryKey);
-      }
+  private sweep(now: number) {
+    if (this.entries.size < 1000) return;
+    for (const [key, entry] of this.entries) {
+      if (entry.resetAt <= now) this.entries.delete(key);
     }
+  }
+
+  retryAfterSeconds(key: string): number {
+    const entry = this.entries.get(key);
+    if (!entry) return 0;
+    const now = Date.now();
+    if (entry.resetAt <= now) {
+      this.entries.delete(key);
+      return 0;
+    }
+    return entry.count >= this.limit ? Math.ceil((entry.resetAt - now) / 1000) : 0;
+  }
+
+  record(key: string): void {
+    const now = Date.now();
+    this.sweep(now);
     const entry = this.entries.get(key);
     if (!entry || entry.resetAt <= now) {
       this.entries.set(key, { count: 1, resetAt: now + this.windowMs });
-      return { allowed: true, retryAfterSeconds: 0 };
-    }
-    if (entry.count >= this.limit) {
-      return { allowed: false, retryAfterSeconds: Math.ceil((entry.resetAt - now) / 1000) };
+      return;
     }
     entry.count += 1;
+  }
+
+  consume(key: string): { allowed: boolean; retryAfterSeconds: number } {
+    const retryAfterSeconds = this.retryAfterSeconds(key);
+    if (retryAfterSeconds > 0) return { allowed: false, retryAfterSeconds };
+    this.record(key);
     return { allowed: true, retryAfterSeconds: 0 };
   }
 }

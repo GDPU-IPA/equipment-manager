@@ -26,12 +26,13 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const phonePattern = /^(?:(?:\+?86)?1[3-9]\d{9}|0\d{2,3}-?\d{7,8})$/;
 const usernamePattern = /^[0-9A-Za-z]{4,50}$/;
 
-const registerLimiter = new WindowLimiter(10, 60 * 60 * 1000);
+// 只统计成功注册的次数，避免重名、格式错误或共享出口误伤正常注册。
+const registerLimiter = new WindowLimiter(30, 60 * 60 * 1000);
 
 export function registerRateLimit(req: Request, res: Response, next: NextFunction): void {
-  const result = registerLimiter.consume(clientIp(req));
-  if (!result.allowed) {
-    res.setHeader('Retry-After', String(result.retryAfterSeconds));
+  const retryAfterSeconds = registerLimiter.retryAfterSeconds(clientIp(req));
+  if (retryAfterSeconds > 0) {
+    res.setHeader('Retry-After', String(retryAfterSeconds));
     res.status(429).json({ code: 429, msg: 'too_many_requests', data: null });
     return;
   }
@@ -97,6 +98,7 @@ export async function registerUser(req: Request, res: Response) {
       },
       select: userSelect,
     });
+    registerLimiter.record(clientIp(req));
     res.status(201).json({ code: 201, msg: 'success', data: user });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {

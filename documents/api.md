@@ -50,7 +50,7 @@
 }
 ```
 
-* 同一 IP 每小时最多注册 10 次，超出返回 429 `too_many_requests`（带 `Retry-After`）。
+* 同一 IP 每小时最多成功注册 30 次（格式错误、重名等失败请求不计数），超出返回 429 `too_many_requests`（带 `Retry-After`）。
 * 登录名重复返回 409 `username_already_exists`；`PATCH /api/user/me` 仅修改 `name`、`email`、`phone`，传入 `username` 会被忽略。
 
 ### 3. 登出 (`POST /api/sessions/current`)
@@ -83,7 +83,8 @@
 | password | string | 是 | 密码 | "Pass@1234" |
 
 * 缺少参数返回 400 `username_and_password_required`；账号或密码错误返回 401 `invalid_credentials`。
-* 同一账号 + 客户端 IP 15 分钟内失败 5 次后返回 429 `too_many_login_attempts`（带 `Retry-After`），成功登录后清零；请通过 `TRUST_PROXY` 配置正确的反向代理层数。
+* 同一账号 + 客户端 IP 15 分钟内失败 5 次后返回 429 `too_many_login_attempts`（带 `Retry-After`），成功登录后清零；同一 IP 15 分钟内累计失败 300 次也会暂时限制登录。部署在反向代理后时必须通过 `TRUST_PROXY` 配置正确的代理层数，否则限流会按代理地址合并计数。
+* 限流计数保存在单进程内存中，服务重启后清零，多实例部署时各实例独立计数。
 * 登录成功返回 `token` 与 `role`（`user` / `admin`）。
 
 #### 响应字段 (data)

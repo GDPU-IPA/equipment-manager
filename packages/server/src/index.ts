@@ -22,6 +22,16 @@ const trustProxy = process.env.TRUST_PROXY?.trim();
 if (trustProxy && trustProxy !== '0' && trustProxy !== 'false') {
   app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'true' ? 1 : trustProxy);
 }
+const trustProxyEnabled = Boolean(app.get('trust proxy'));
+let warnedProxyHeaders = false;
+app.use((req, _res, next) => {
+  if (!trustProxyEnabled && !warnedProxyHeaders
+    && (req.header('x-forwarded-for') || req.header('cf-connecting-ip'))) {
+    warnedProxyHeaders = true;
+    console.warn('[rate-limit] 检测到反向代理转发头但未配置 TRUST_PROXY，限流将按代理地址计数；请在 .env 中按实际代理层数设置 TRUST_PROXY');
+  }
+  next();
+});
 
 process.on('unhandledRejection', (reason) => {
   console.error('[unhandledRejection]', reason);

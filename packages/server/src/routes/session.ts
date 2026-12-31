@@ -12,7 +12,8 @@ const router: Router = Router();
 const DUMMY_PASSWORD_HASH = 'scrypt$f3ab2e1388c9b7dccbd0112fdb85bd5c$45f3819b6848d75013e8556c5b0a5c8ac3225b44f86579c21244ed77845dc473fac8c10a3b479393da78cfd4d17ab6175f6c0522032ec62c616f334d195380c8';
 
 const loginFailures = new FailureLimiter(5, 15 * 60 * 1000);
-const loginIpFailures = new FailureLimiter(100, 15 * 60 * 1000);
+// 单 IP 失败总阈值放宽，降低校园网共享出口被个别人拖到 429 的概率。
+const loginIpFailures = new FailureLimiter(300, 15 * 60 * 1000);
 
 function accountKey(req: Request, username: string): string {
   return `${clientIp(req)}|${username.trim().toLowerCase().slice(0, 64)}`;
