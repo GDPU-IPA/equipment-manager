@@ -401,9 +401,9 @@ onMounted(() => {
 
             <div class="row-actions">
               <template v-if="order.status === 0">
-                <el-button type="primary" :aria-label="`通过订单 ${order.id}`" @click="openAction(order, 'approve')">通过</el-button>
+                <el-button class="row-btn" :aria-label="`通过订单 ${order.id}`" @click="openAction(order, 'approve')">通过</el-button>
                 <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
-                  <el-button class="more-btn" circle text :loading="quickApproving === order.id || cancellingId === order.id"
+                  <el-button class="more-btn" :loading="quickApproving === order.id || cancellingId === order.id"
                     :aria-label="`订单 ${order.id} 更多操作`" title="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
@@ -415,9 +415,9 @@ onMounted(() => {
                 </el-dropdown>
               </template>
               <template v-else-if="order.status === 1 || order.status === 2">
-                <el-button type="primary" :aria-label="`登记归还订单 ${order.id}`" @click="openReturn(order)">登记归还</el-button>
+                <el-button class="row-btn" :aria-label="`登记归还订单 ${order.id}`" @click="openReturn(order)">登记归还</el-button>
                 <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
-                  <el-button class="more-btn" circle text :aria-label="`订单 ${order.id} 更多操作`" title="更多操作">
+                  <el-button class="more-btn" :aria-label="`订单 ${order.id} 更多操作`" title="更多操作">
                     <el-icon><MoreFilled /></el-icon>
                   </el-button>
                   <template #dropdown>
@@ -430,13 +430,24 @@ onMounted(() => {
                 </el-dropdown>
               </template>
               <template v-else-if="order.status === 4">
-                <el-button :loading="restoringId === order.id"
+                <el-button class="row-btn" :loading="restoringId === order.id"
                   :disabled="restoringId !== null && restoringId !== order.id"
-                  :aria-label="`恢复订单 ${order.id} 为待审批`" title="恢复为待审批"
-                  @click="restoreOrder(order)">恢复</el-button>
-                <el-button link type="primary" @click="openDetail(order)">详情</el-button>
+                  :aria-label="`恢复订单 ${order.id} 为待审批`" @click="restoreOrder(order)">恢复</el-button>
+                <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                  <el-button class="more-btn" :aria-label="`订单 ${order.id} 更多操作`" title="更多操作">
+                    <el-icon><MoreFilled /></el-icon>
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="detail">订单详情</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </template>
-              <el-button v-else link type="primary" @click="openDetail(order)">详情</el-button>
+              <template v-else>
+                <el-button class="row-btn" @click="openDetail(order)">详情</el-button>
+                <span class="more-slot" aria-hidden="true"></span>
+              </template>
             </div>
           </article>
         </div>
@@ -445,10 +456,10 @@ onMounted(() => {
           <OrderCard v-for="order in orders" :key="order.id" :order="order" show-user>
             <template #actions>
               <div v-if="order.status === 0" class="m-actions">
-                <el-button type="primary" class="m-primary" @click="openAction(order, 'approve')">通过</el-button>
+                <el-button class="row-btn m-primary" @click="openAction(order, 'approve')">通过</el-button>
                 <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
-                  <el-button class="more-btn" circle text :loading="quickApproving === order.id || cancellingId === order.id"
-                    aria-label="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
+                  <el-button class="more-btn" :loading="quickApproving === order.id || cancellingId === order.id"
+                    aria-label="更多操作" title="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
                       <el-dropdown-item command="quick-approve" :disabled="quickApproving !== null">快速通过（7 天）</el-dropdown-item>
@@ -459,9 +470,9 @@ onMounted(() => {
                 </el-dropdown>
               </div>
               <div v-else-if="order.status === 1 || order.status === 2" class="m-actions">
-                <el-button type="primary" class="m-primary" @click="openReturn(order)">登记归还</el-button>
+                <el-button class="row-btn m-primary" @click="openReturn(order)">登记归还</el-button>
                 <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
-                  <el-button class="more-btn" circle text aria-label="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
+                  <el-button class="more-btn" aria-label="更多操作" title="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
                       <el-dropdown-item command="due">修改应还时间</el-dropdown-item>
@@ -472,11 +483,20 @@ onMounted(() => {
                 </el-dropdown>
               </div>
               <div v-else-if="order.status === 4" class="m-actions">
-                <el-button class="m-primary" :loading="restoringId === order.id"
+                <el-button class="row-btn m-primary" :loading="restoringId === order.id"
                   :disabled="restoringId !== null && restoringId !== order.id" @click="restoreOrder(order)">恢复为待审批</el-button>
-                <el-button link type="primary" @click="openDetail(order)">详情</el-button>
+                <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                  <el-button class="more-btn" aria-label="更多操作" title="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="detail">订单详情</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </div>
-              <el-button v-else link type="primary" @click="openDetail(order)">详情</el-button>
+              <div v-else class="m-actions">
+                <el-button class="row-btn m-primary" @click="openDetail(order)">详情</el-button>
+              </div>
             </template>
           </OrderCard>
         </div>
@@ -758,15 +778,48 @@ onMounted(() => {
 }
 
 .row-actions .el-dropdown {
+  display: inline-flex;
   vertical-align: middle;
 }
 
+/* 右侧操作统一为一套浅底按钮：同高、同圆角、同配色；主操作固定 92px，更多固定 32×32 */
+.row-btn,
 .more-btn {
-  color: var(--app-text-muted);
+  --el-button-bg-color: var(--app-primary-soft);
+  --el-button-border-color: transparent;
+  --el-button-text-color: var(--app-primary);
+  --el-button-hover-bg-color: var(--app-primary-border-soft);
+  --el-button-hover-border-color: transparent;
+  --el-button-hover-text-color: var(--app-primary);
+  --el-button-active-bg-color: var(--app-primary-border-soft);
+  --el-button-active-border-color: transparent;
+  --el-button-active-text-color: var(--app-primary);
+  border-radius: 8px;
+  font-weight: 500;
+}
+
+.row-btn {
+  width: 92px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.more-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
 }
 
 .more-btn .el-icon {
   font-size: 16px;
+}
+
+.more-slot {
+  display: inline-block;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
 }
 
 .m-actions {
@@ -776,12 +829,17 @@ onMounted(() => {
   width: 100%;
 }
 
-.m-actions .m-primary {
+.m-actions .row-btn {
   flex: 1;
+  width: auto;
+  height: 36px;
+  font-size: 14px;
 }
 
 .m-actions .more-btn {
-  flex-shrink: 0;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
 }
 
 @media (max-width: 768px) {
