@@ -265,10 +265,12 @@
     "item_id": 101, 
     "return_qty": 1,             // 本次归还数量 (需 <= borrow_qty - returned_qty)
     "item_condition": 1,         // 归还时物料状态：1-完好, 2-磨损, 3-损坏
-    "remark": "边角有轻微划痕"      // 归还备注 (可选)
+    "remark": "边角有轻微划痕"      // 归还备注 (可选；item_condition 为 3 时必填，否则返回 400 damage_remark_is_required)
   }
 ]
 ```
+
+> 归还状态为 `3`（损坏/遗失）时 `remark` 去空格后不能为空，需填写损坏/遗失情况说明，便于后续赔偿与追溯。
 
 ### 4.1 归还流水查询 (`GET /api/return-records`)
 > 管理员按归还时间分页查询全部订单的归还流水，供批量导出使用。
@@ -389,6 +391,7 @@
 | `items_must_contain_unique_positive_quantities` | 借用器材与数量不合法 |
 | `returns_must_contain_unique_positive_quantities_and_valid_conditions` | 归还信息不合法 |
 | `remark_must_be_at_most_255_characters` | 备注不能超过 255 个字符 |
+| `damage_remark_is_required` | 损坏或遗失归还请填写情况说明 |
 | `return_record_not_found` | 归还流水不存在 |
 | `return_record_already_void` | 该归还流水已作废 |
 | `return_record_cannot_be_reversed` | 该归还流水无法作废 |

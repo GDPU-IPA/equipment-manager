@@ -74,6 +74,12 @@ watch(() => [props.modelValue, props.orderId] as const, ([isOpen, id]) => {
 
 async function submitReturn() {
   if (!props.orderId || submitting.value) return
+  error.value = ''
+  const damageRow = rows.value.find(row => row.return_qty > 0 && row.item_condition === 3 && !row.remark.trim())
+  if (damageRow) {
+    error.value = `请填写「${damageRow.item_name}」的损坏情况说明`
+    return
+  }
   const returns = rows.value
     .filter(row => row.return_qty > 0)
     .map(row => ({
@@ -87,7 +93,6 @@ async function submitReturn() {
     return
   }
   submitting.value = true
-  error.value = ''
   try {
     await api.post(`/borrows/${props.orderId}/return`, { returns })
     ElMessage.success('归还登记成功')
@@ -136,8 +141,10 @@ async function submitReturn() {
               </label>
             </div>
             <label class="field">
-              <span>备注（选填）</span>
-              <el-input v-model="row.remark" maxlength="255" placeholder="如：配件齐全 / 外壳轻微划痕" />
+              <span>{{ row.item_condition === 3 ? '损坏情况说明（必填）' : '备注（选填）' }}</span>
+              <el-input v-model="row.remark" maxlength="255"
+                :placeholder="row.item_condition === 3 ? '请说明损坏/遗失情况' : '如：配件齐全 / 外壳轻微划痕'"
+                :class="{ 'damage-remark': row.item_condition === 3 && !row.remark.trim() }" />
             </label>
             <p v-if="row.item_condition === 3" class="damage-hint">选择「损坏」会核减该器材总库存，需线下处理赔偿</p>
           </div>
@@ -248,6 +255,10 @@ async function submitReturn() {
   margin: 8px 0 0;
   font-size: 12px;
   color: #b42318;
+}
+
+.damage-remark :deep(.el-input__wrapper) {
+  box-shadow: 0 0 0 1px #f3b4ae inset;
 }
 
 .return-hint {
