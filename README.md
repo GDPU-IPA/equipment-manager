@@ -137,6 +137,8 @@ git fetch && git reset --hard origin/develop
 pnpm install && pnpm build
 # 重启后端进程
 ```
+> 服务端 CSP 默认放行了 Cloudflare Web Analytics 的脚本与上报域名（`static.cloudflareinsights.com`、`cloudflareinsights.com`）；如不使用 Cloudflare 统计可在 `packages/server/src/index.ts` 的 CSP 中去掉这两项。
+
 更新后访问 `/api/health`，返回 `{"status":"ok"}` 表示服务正常；如需确认新进程已生效，用管理员 token 访问 `/api/health/details` 查看 `startedAt` 是否变化。
 
 4. 数据库备份：建议每天用 `pg_dump` 备份一次并保留最近若干份，例如：
