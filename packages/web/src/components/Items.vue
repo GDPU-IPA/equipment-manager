@@ -251,6 +251,21 @@ function openEdit(item: Item) {
   drawerVisible.value = true
 }
 
+function openDuplicate(item: Item) {
+  borrowedStock.value = 0
+  editingId.value = undefined
+  editingCategoryId.value = undefined
+  formError.value = ''
+  form.value = {
+    name: '',
+    category_id: item.category_id,
+    description: item.description || '',
+    total_stock: item.total_stock,
+  }
+  drawerVisible.value = true
+  nextTick(() => nameInputRef.value?.focus())
+}
+
 async function save(continueAdding = false) {
   if (saving.value) return
   formError.value = ''
@@ -375,10 +390,12 @@ onMounted(() => {
               </span>
             </template>
           </el-table-column>
-          <el-table-column width="76" align="right">
+          <el-table-column width="120" align="right">
             <template #default="{ row }">
               <el-button link type="primary" size="small" :aria-label="`编辑 ${row.name}`"
                 @click.stop="openEdit(row)">编辑</el-button>
+              <el-button link size="small" :aria-label="`复制 ${row.name}`"
+                @click.stop="openDuplicate(row)">复制</el-button>
             </template>
           </el-table-column>
           <template #empty>
@@ -422,6 +439,8 @@ onMounted(() => {
             <div class="m-card-actions">
               <el-button link type="primary" size="small" :aria-label="`编辑 ${item.name}`"
                 @click.stop="openEdit(item)">编辑</el-button>
+              <el-button link size="small" :aria-label="`复制 ${item.name}`"
+                @click.stop="openDuplicate(item)">复制</el-button>
             </div>
           </div>
         </div>
@@ -710,6 +729,7 @@ onMounted(() => {
 .m-card-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 4px;
   margin-top: 4px;
 }
 
