@@ -1,13 +1,24 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { Refresh, ShoppingCart, Tickets } from '@element-plus/icons-vue'
+import { api, type ApiResponse } from '../api'
+import { saveBorrowDraft } from '../borrow-draft'
 import type { OrderSummary, Scope } from '../order'
 import { useOrderList } from '../order-list'
+import { currentUser } from '../session'
 import DateRangeFilter from './DateRangeFilter.vue'
 import OrderCard from './OrderCard.vue'
 import OrderDetailDrawer from './OrderDetailDrawer.vue'
 import OrderTabs from './OrderTabs.vue'
+
+interface EquipmentDetail {
+  id: number
+  name: string
+  status: number
+  available_stock: number
+}
 
 const router = useRouter()
 const {
@@ -31,6 +42,43 @@ function withdrawOrder(order: OrderSummary) {
     confirmText: '撤回申请',
     successText: '申请已撤回',
   })
+}
+
+const reborrowingId = ref<number | null>(null)
+async function reborrow(order: OrderSummary) {
+  if (reborrowingId.value !== null) return
+  const userId = currentUser.value?.id
+  if (!userId) return
+  reborrowingId.value = order.id
+  try {
+    const results = await Promise.all(order.items.map(async line => {
+      try {
+        const { data } = await api.get<ApiResponse<EquipmentDetail>>(`/equipments/${line.item_id}`)
+        return { line, item: data.data }
+      } catch {
+        return { line, item: null }
+      }
+    }))
+    const items: Array<{ item_id: number; name: string; available_stock: number; borrow_qty: number }> = []
+    let skipped = 0
+    for (const { line, item } of results) {
+      const qty = Math.min(line.borrow_qty, item?.available_stock ?? 0)
+      if (!item || item.status !== 1 || qty <= 0) {
+        skipped += 1
+        continue
+      }
+      items.push({ item_id: item.id, name: item.name, available_stock: item.available_stock, borrow_qty: qty })
+    }
+    if (!items.length) {
+      ElMessage.warning('原订单中的器材当前都不可借，无法生成借用清单')
+      return
+    }
+    saveBorrowDraft(userId, { items, remark: order.remark || '' })
+    if (skipped > 0) ElMessage.info(`已带入 ${items.length} 种器材，跳过 ${skipped} 种暂不可借的器材`)
+    await router.push('/borrows/new')
+  } finally {
+    reborrowingId.value = null
+  }
 }
 
 const detailVisible = ref(false)
@@ -87,6 +135,9 @@ onMounted(() => loadOrders())
           <template #actions>
             <el-button v-if="order.status === 0" size="small" :loading="cancellingId === order.id"
               @click="withdrawOrder(order)">撤回申请</el-button>
+            <el-button v-if="order.status === 3 || order.status === 4" size="small"
+              :loading="reborrowingId === order.id" :disabled="reborrowingId !== null && reborrowingId !== order.id"
+              @click="reborrow(order)">再借一单</el-button>
             <el-button size="small" link type="primary" @click="openDetail(order)">详情</el-button>
           </template>
         </OrderCard>
