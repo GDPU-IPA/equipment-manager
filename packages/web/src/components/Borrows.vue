@@ -557,7 +557,8 @@ onMounted(() => {
 /* 桌面端：紧凑卡片行，保留圆角、留白与主色，不做表头与栅格线 */
 .order-row {
   display: grid;
-  grid-template-columns: minmax(180px, 1.25fr) minmax(220px, 1.6fr) minmax(200px, 1.35fr) auto;
+  /* 末列固定宽度，保证所有行的四列轨道完全一致、上下对齐 */
+  grid-template-columns: minmax(180px, 1.2fr) minmax(220px, 1.6fr) minmax(200px, 1.4fr) 140px;
   align-items: center;
   gap: 16px;
   padding: 11px 16px 11px 14px;
