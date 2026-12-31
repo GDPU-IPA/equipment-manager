@@ -1,7 +1,7 @@
 import express, { Router } from 'express';
 import type { Request, Response } from 'express';
 import type { Prisma as PrismaTypes } from '../db.js';
-import { prisma } from '../db.js';
+import { dbNow, prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
 import {
@@ -79,14 +79,14 @@ function parseStrictDueDate(value: string): Date | null {
   return new Date(utc.getTime() - offset);
 }
 
-function parseDueDate(value: unknown): { ok: true; dueDate: Date | null } | { ok: false; msg: string } {
+function parseDueDate(value: unknown, now: Date): { ok: true; dueDate: Date | null } | { ok: false; msg: string } {
   if (value === undefined || value === null || value === '') return { ok: true, dueDate: null };
   if (typeof value !== 'string') return { ok: false, msg: 'invalid_due_date' };
   const parsed = parseStrictDueDate(value);
   if (!parsed) return { ok: false, msg: 'invalid_due_date' };
-  const maxDueDate = new Date();
+  const maxDueDate = new Date(now);
   maxDueDate.setFullYear(maxDueDate.getFullYear() + 10);
-  if (parsed.getTime() < Date.now()) return { ok: false, msg: 'due_date_cannot_be_in_the_past' };
+  if (parsed.getTime() < now.getTime()) return { ok: false, msg: 'due_date_cannot_be_in_the_past' };
   if (parsed.getTime() > maxDueDate.getTime()) return { ok: false, msg: 'due_date_out_of_range' };
   return { ok: true, dueDate: parsed };
 }
@@ -175,7 +175,7 @@ router.post('/', async (req: Request, res: Response) => {
   const created = await prisma.borrowOrder.create({
     data: {
       user_id: currentUserId(req),
-      submit_at: new Date(),
+      submit_at: await dbNow(),
       status: 0,
       remark: remark?.trim() || null,
       order_items: {
@@ -230,10 +230,11 @@ router.get('/orders', async (req: Request, res: Response) => {
         }
       : {}),
   };
+  const now = await dbNow();
   const overdueWhere: PrismaTypes.BorrowOrderWhereInput = {
     ...scopedWhere,
     status: { in: [1, 2] },
-    due_date: { lt: new Date() },
+    due_date: { lt: now },
   };
 
   const [grouped, overdueTotal] = await Promise.all([
@@ -390,7 +391,8 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
     res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
     return;
   }
-  const due = parseDueDate(req.body?.due_date);
+  const now = await dbNow();
+  const due = parseDueDate(req.body?.due_date, now);
   if (!due.ok) {
     res.status(400).json({ code: 400, msg: due.msg, data: null });
     return;
@@ -435,7 +437,7 @@ router.patch('/:id/approve', requireAdmin, async (req: Request, res: Response) =
         where: { id, status: 0 },
         data: {
           admin_id: adminId,
-          confirm_at: new Date(),
+          confirm_at: now,
           due_date: dueDate,
           status: 1,
         },
@@ -460,7 +462,7 @@ router.patch('/:id/due-date', requireAdmin, async (req: Request, res: Response) 
     res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
     return;
   }
-  const due = parseDueDate(req.body?.due_date);
+  const due = parseDueDate(req.body?.due_date, await dbNow());
   if (!due.ok) {
     res.status(400).json({ code: 400, msg: due.msg, data: null });
     return;

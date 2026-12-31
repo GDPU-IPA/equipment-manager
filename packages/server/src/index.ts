@@ -8,12 +8,20 @@ import { Prisma } from '@prisma/client';
 import apiRouter from './routes/index.js';
 import { prisma } from './db.js';
 import { assertTokenSecret } from './auth/token.js';
+import { requireAdmin, requireAuth } from './auth/require-auth.js';
 
 assertTokenSecret();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const startedAt = new Date().toISOString();
+
+app.disable('x-powered-by');
+
+const trustProxy = process.env.TRUST_PROXY?.trim();
+if (trustProxy && trustProxy !== '0' && trustProxy !== 'false') {
+  app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'true' ? 1 : trustProxy);
+}
 
 process.on('unhandledRejection', (reason) => {
   console.error('[unhandledRejection]', reason);
@@ -23,7 +31,29 @@ const webDist = path.resolve(
   '../../web/dist',
 );
 
-app.use(cors());
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+  );
+  next();
+});
+
+const corsOrigin = process.env.CORS_ORIGIN?.trim();
+if (corsOrigin) {
+  const origins = corsOrigin.split(',').map((value) => value.trim()).filter(Boolean);
+  app.use(cors({
+    origin: origins,
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    maxAge: 86400,
+  }));
+}
 app.use(express.json());
 
 function hasNulByte(value: unknown): boolean {
@@ -52,6 +82,15 @@ app.use((req, res, next) => {
 app.get('/api/health', async (_req, res) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
+    res.json({ code: 200, msg: 'success', data: { status: 'ok' } });
+  } catch {
+    res.status(503).json({ code: 503, msg: 'database_unavailable', data: { status: 'degraded' } });
+  }
+});
+
+app.get('/api/health/details', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
     res.json({ code: 200, msg: 'success', data: { status: 'ok', dbConnected: true, startedAt } });
   } catch {
     res.status(503).json({ code: 503, msg: 'database_unavailable', data: { status: 'degraded', dbConnected: false, startedAt } });
@@ -74,8 +113,21 @@ app.use(
   }),
 );
 
+const SPA_ROUTES = new Set([
+  '/', '/login', '/account', '/users', '/item', '/my-borrows',
+  '/borrows', '/borrows/new', '/categories',
+]);
+
+function isSpaRoute(pathname: string): boolean {
+  if (SPA_ROUTES.has(pathname)) return true;
+  if (pathname.length > 1 && pathname.endsWith('/')) {
+    return SPA_ROUTES.has(pathname.replace(/\/+$/, '') || '/');
+  }
+  return false;
+}
+
 app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
-  if (req.path.startsWith('/assets/') || path.extname(req.path)) {
+  if (!isSpaRoute(req.path)) {
     res.status(404).json({ code: 404, msg: 'not_found', data: null });
     return;
   }
