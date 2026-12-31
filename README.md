@@ -77,7 +77,7 @@ equipment-manager/
 ```bash
 pnpm install
 ```
-> **提示**：在 `server` 包中配置了 `postinstall` 钩子，因此在执行 `pnpm install` 时，会自动触发 `prisma generate` 生成数据库客户端代码，无需手动执行。
+> **提示**：`server` 包配置了 `postinstall` 与构建前 `prisma generate`，执行 `pnpm install` 或 `pnpm build` 时会自动按 `schema.prisma` 生成数据库客户端代码；改动 schema 后无需手动执行。
 
 ### 3. 配置环境变量
 进入后端子包目录，复制环境变量模板并修改为实际的数据库配置和一段足够长的随机密钥：
@@ -136,7 +136,7 @@ pnpm --filter server start
 git fetch && git reset --hard origin/develop
 pnpm install && pnpm build
 # 已有数据库需先执行一次本次增量 SQL（可重复执行）
-pnpm --filter server exec prisma db execute --file prisma/manual/20270101-auth-and-indexes.sql
+pnpm --filter server db:apply-manual
 # 重启后端进程
 ```
 > 本次更新包含用户表字段、登出黑名单表与借还查询索引，需要执行上面的增量 SQL（新库直接 `pnpm db:push` 即可）。该脚本只做新增，不会改动已有列类型。
