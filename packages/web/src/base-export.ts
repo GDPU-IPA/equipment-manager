@@ -13,7 +13,6 @@ interface CategoryRecord {
 }
 
 interface EquipmentRecord {
-  id: number
   name: string
   description: string | null
   total_stock: number
@@ -62,19 +61,18 @@ export async function exportCategoriesCsv(): Promise<number> {
 export async function exportEquipmentsCsv(): Promise<number> {
   const items = await fetchAllPages<EquipmentRecord>('/equipments', 100)
   const rows = items.map(item => [
-    item.id,
     item.name,
     item.category?.name || '未分类',
+    item.description || '',
     item.total_stock,
     item.available_stock,
     item.total_stock - item.available_stock,
     item.status === 1 ? '启用' : '停用',
-    item.description || '',
   ])
   if (!rows.length) return 0
   downloadCsv(
     `器材清单-${dateStamp()}.csv`,
-    ['ID', '名称', '分类', '总库存', '可借数量', '已借出数量', '状态', '描述'],
+    ['器材名称', '分类', '描述', '总库存', '可用库存', '已借出', '状态'],
     rows,
   )
   return rows.length
