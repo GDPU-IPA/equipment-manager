@@ -19,21 +19,24 @@ function accountKey(req: Request, username: string): string {
   return `${clientIp(req)}|${username.trim().toLowerCase().slice(0, 64)}`;
 }
 
-function recordLoginFailure(req: Request, username: string): void {
-  if (username) loginFailures.recordFailure(accountKey(req, username));
-  loginIpFailures.recordFailure(clientIp(req));
-}
-
 export function loginRateLimit(req: Request, res: Response, next: NextFunction): void {
-  const username = typeof req.body?.username === 'string' ? req.body.username : '';
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const ip = clientIp(req);
+  const account = username ? accountKey(req, username) : '';
   const retryAfter = Math.max(
-    loginIpFailures.retryAfterSeconds(clientIp(req)),
-    username ? loginFailures.retryAfterSeconds(accountKey(req, username)) : 0,
+    loginIpFailures.retryAfterSeconds(ip),
+    account ? loginFailures.retryAfterSeconds(account) : 0,
   );
   if (retryAfter > 0) {
     res.setHeader('Retry-After', String(retryAfter));
     res.status(429).json({ code: 429, msg: 'too_many_login_attempts', data: null });
     return;
+  }
+  // 在进入异步查库/校验密码之前同步预占名额，避免并发请求同时穿过上限。
+  if (username && password) {
+    if (account) loginFailures.reserve(account);
+    loginIpFailures.reserve(ip);
   }
   next();
 }
@@ -47,7 +50,6 @@ router.post('/', loginRateLimit, async (req: Request, res: Response) => {
     return;
   }
   if (username.length > 50 || password.length > 100) {
-    recordLoginFailure(req, username);
     res.status(401).json({ code: 401, msg: 'invalid_credentials', data: null });
     return;
   }
@@ -57,12 +59,12 @@ router.post('/', loginRateLimit, async (req: Request, res: Response) => {
   });
   const passwordOk = await verifyPassword(password, user?.password_hash ?? DUMMY_PASSWORD_HASH);
   if (!user || user.status !== 1 || !passwordOk) {
-    recordLoginFailure(req, username);
     res.status(401).json({ code: 401, msg: 'invalid_credentials', data: null });
     return;
   }
   loginFailures.reset(accountKey(req, username));
   loginFailures.reset(accountKey(req, user.username));
+  loginIpFailures.refund(clientIp(req));
 
   let passwordHash = user.password_hash;
   if (needsPasswordRehash(passwordHash)) {

@@ -30,9 +30,9 @@ const usernamePattern = /^[0-9A-Za-z]{4,50}$/;
 const registerLimiter = new WindowLimiter(30, 60 * 60 * 1000);
 
 export function registerRateLimit(req: Request, res: Response, next: NextFunction): void {
-  const retryAfterSeconds = registerLimiter.retryAfterSeconds(clientIp(req));
-  if (retryAfterSeconds > 0) {
-    res.setHeader('Retry-After', String(retryAfterSeconds));
+  const result = registerLimiter.consume(clientIp(req));
+  if (!result.allowed) {
+    res.setHeader('Retry-After', String(result.retryAfterSeconds));
     res.status(429).json({ code: 429, msg: 'too_many_requests', data: null });
     return;
   }
@@ -71,24 +71,26 @@ function validateProfile(profile: unknown, existingPhone = ''): string | null {
 }
 
 export async function registerUser(req: Request, res: Response) {
-  const { username, password, profile } = req.body ?? {};
-  const normalizedUsername = typeof username === 'string' ? username.trim().toLowerCase() : '';
-
-  if (!usernamePattern.test(normalizedUsername)) {
-    res.status(400).json({ code: 400, msg: 'invalid_username', data: null });
-    return;
-  }
-  if (!isStrongPassword(password)) {
-    res.status(400).json({ code: 400, msg: 'password_rule', data: null });
-    return;
-  }
-  const profileError = validateProfile(profile);
-  if (profileError) {
-    res.status(400).json({ code: 400, msg: profileError, data: null });
-    return;
-  }
-
+  const ip = clientIp(req);
+  let created = false;
   try {
+    const { username, password, profile } = req.body ?? {};
+    const normalizedUsername = typeof username === 'string' ? username.trim().toLowerCase() : '';
+
+    if (!usernamePattern.test(normalizedUsername)) {
+      res.status(400).json({ code: 400, msg: 'invalid_username', data: null });
+      return;
+    }
+    if (!isStrongPassword(password)) {
+      res.status(400).json({ code: 400, msg: 'password_rule', data: null });
+      return;
+    }
+    const profileError = validateProfile(profile);
+    if (profileError) {
+      res.status(400).json({ code: 400, msg: profileError, data: null });
+      return;
+    }
+
     const existing = await prisma.user.findFirst({
       where: { username: { equals: normalizedUsername, mode: 'insensitive' } },
       select: { id: true },
@@ -106,7 +108,7 @@ export async function registerUser(req: Request, res: Response) {
       },
       select: userSelect,
     });
-    registerLimiter.record(clientIp(req));
+    created = true;
     res.status(201).json({ code: 201, msg: 'success', data: user });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -114,6 +116,9 @@ export async function registerUser(req: Request, res: Response) {
       return;
     }
     throw error;
+  } finally {
+    // 名额在中间件已同步预占；校验失败、重名或创建异常时归还，保证只统计成功注册。
+    if (!created) registerLimiter.refund(ip);
   }
 }
 
