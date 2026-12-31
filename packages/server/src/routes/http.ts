@@ -2,6 +2,8 @@ import type { Request, Response } from 'express';
 
 export const INT4_MAX = 2147483647;
 
+export const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
+
 export function clientIp(req: Request): string {
   return req.ip || req.socket.remoteAddress || 'unknown';
 }

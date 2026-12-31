@@ -102,10 +102,18 @@ async function loadUsers(silent = false) {
   }
 }
 
+let keywordTimer: number | undefined
+
+function clearKeywordTimer() {
+  window.clearTimeout(keywordTimer)
+  keywordTimer = undefined
+}
+
 function selectRole(next: RoleTab) {
   if (role.value === next) return
   role.value = next
   page.value = 1
+  clearKeywordTimer()
   loadUsers()
 }
 
@@ -113,11 +121,13 @@ function selectStatus(value: number | undefined) {
   if (statusFilter.value === value) return
   statusFilter.value = value
   page.value = 1
+  clearKeywordTimer()
   loadUsers()
 }
 
 function handleSizeChange() {
   page.value = 1
+  clearKeywordTimer()
   loadUsers()
 }
 
@@ -282,15 +292,15 @@ async function saveRole() {
 
 onMounted(() => loadUsers())
 
-let keywordTimer: number | undefined
 watch(keyword, () => {
   window.clearTimeout(keywordTimer)
   keywordTimer = window.setTimeout(() => {
+    keywordTimer = undefined
     page.value = 1
     void loadUsers()
   }, 300)
 })
-onUnmounted(() => window.clearTimeout(keywordTimer))
+onUnmounted(() => clearKeywordTimer())
 </script>
 
 <template>

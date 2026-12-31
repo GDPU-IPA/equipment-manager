@@ -8,7 +8,7 @@ import type { AuthenticatedRequest } from '../auth/require-auth.js';
 import { hashPassword, isStrongPassword, verifyPassword } from '../auth/password.js';
 import { signToken } from '../auth/token.js';
 import { WindowLimiter } from '../rate-limit.js';
-import { clientIp, parseId, parsePagination } from './http.js';
+import { clientIp, escapeLike, parseId, parsePagination } from './http.js';
 
 const router: Router = Router();
 
@@ -25,7 +25,6 @@ const userSelect = {
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const phonePattern = /^(?:(?:\+?86)?1[3-9]\d{9}|0\d{2,3}-?\d{7,8})$/;
 const usernamePattern = /^[0-9A-Za-z]{4,50}$/;
-const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
 // 只统计成功注册的次数，避免重名、格式错误或共享出口误伤正常注册。
 const registerLimiter = new WindowLimiter(30, 60 * 60 * 1000);
