@@ -164,6 +164,16 @@ export function returnInfoText(order: Pick<OrderSummary, 'status' | 'due_date' |
   return ''
 }
 
+// 未到期订单的剩余时间提示，逾期或未设置返回空
+export function remainingHint(dueDate: string | null) {
+  if (!dueDate) return ''
+  const diff = new Date(dueDate).getTime() - Date.now()
+  if (!(diff > 0)) return ''
+  const hours = diff / 3_600_000
+  if (hours >= 24) return `还剩 ${Math.floor(hours / 24)} 天`
+  return `还剩 ${Math.max(1, Math.ceil(hours))} 小时`
+}
+
 export function orderStatusText(value: number) {
   return ORDER_STATUS[value] || `状态 ${value}`
 }
