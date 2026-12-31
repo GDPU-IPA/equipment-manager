@@ -525,7 +525,7 @@ onMounted(() => {
 
 .equipment-card:hover {
   border-color: var(--app-input-border);
-  box-shadow: 0 2px 10px rgba(20, 43, 93, 0.05);
+  box-shadow: var(--app-shadow-md);
 }
 
 .equipment-card.picked {
@@ -635,7 +635,7 @@ onMounted(() => {
   border: 1px solid var(--app-border);
   border-radius: 14px;
   background: var(--app-surface);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  box-shadow: var(--app-shadow-xs);
   overflow: hidden;
 }
 
@@ -789,7 +789,7 @@ onMounted(() => {
   position: fixed;
   inset: 0;
   z-index: 1990;
-  background: rgba(15, 23, 42, 0.35);
+  background: var(--app-overlay);
 }
 
 .mobile-cart-bar {
@@ -805,7 +805,7 @@ onMounted(() => {
   padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
   background: var(--app-surface);
   border-top: 1px solid var(--app-border);
-  box-shadow: 0 -4px 16px rgba(16, 24, 40, 0.08);
+  box-shadow: var(--app-shadow-top);
 }
 
 .bar-info {
@@ -832,7 +832,7 @@ onMounted(() => {
   border-radius: 16px;
   background: var(--app-surface);
   text-align: center;
-  box-shadow: 0 6px 24px rgba(20, 43, 93, 0.06);
+  box-shadow: var(--app-shadow-lg);
 }
 
 .result-icon {

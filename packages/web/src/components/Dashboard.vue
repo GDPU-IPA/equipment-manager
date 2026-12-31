@@ -394,7 +394,7 @@ onMounted(() => loadSummary())
   border: 1px solid var(--app-border);
   border-radius: 14px;
   background: var(--app-surface);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  box-shadow: var(--app-shadow-xs);
 }
 
 .stat-icon {

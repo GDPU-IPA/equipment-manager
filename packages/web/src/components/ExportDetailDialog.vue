@@ -191,7 +191,7 @@ async function exportData() {
   background: var(--app-surface);
   color: var(--app-primary);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
+  box-shadow: var(--app-shadow-sm);
 }
 
 .export-note {

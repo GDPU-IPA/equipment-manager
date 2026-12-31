@@ -81,7 +81,7 @@ const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
 
 .order-card:hover {
   border-color: var(--app-border-strong);
-  box-shadow: 0 2px 10px rgba(20, 43, 93, 0.05);
+  box-shadow: var(--app-shadow-md);
 }
 
 .order-head {

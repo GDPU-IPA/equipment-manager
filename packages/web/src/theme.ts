@@ -52,7 +52,14 @@ export function cycleThemeMode() {
 export function initTheme() {
   applyTheme()
   if (typeof window.matchMedia !== 'function') return
-  window.matchMedia(DARK_QUERY).addEventListener('change', () => {
+  const media = window.matchMedia(DARK_QUERY)
+  const handleChange = () => {
     if (themeMode.value === 'system') applyTheme()
-  })
+  }
+  if (typeof media.addEventListener === 'function') {
+    media.addEventListener('change', handleChange)
+  } else if (typeof media.addListener === 'function') {
+    // 兼容较老的 Safari / WebView
+    media.addListener(handleChange)
+  }
 }

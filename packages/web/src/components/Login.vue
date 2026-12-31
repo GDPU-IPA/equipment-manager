@@ -180,7 +180,7 @@ async function login() {
   height: 72px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 4px 16px rgba(20, 43, 93, 0.12);
+  box-shadow: var(--app-shadow-logo);
 }
 
 .login-brand-text {
@@ -206,7 +206,7 @@ async function login() {
   border: 1px solid var(--app-border);
   border-radius: 16px;
   background: var(--app-surface);
-  box-shadow: 0 10px 30px rgba(20, 43, 93, 0.08);
+  box-shadow: var(--app-shadow-xl);
 }
 
 .login-card-head {
