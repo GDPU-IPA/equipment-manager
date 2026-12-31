@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, Download, Filter, MoreFilled, Refresh, Tickets } from '@element-plus/icons-vue'
@@ -37,7 +37,7 @@ const {
   loadOrders, selectScope, lockScope, cancelOrder,
 } = useOrderList({
   isBusy: () => Boolean(actionVisible.value || quickApproving.value !== null || restoringId.value !== null
-    || returnVisible.value || detailVisible.value || exportVisible.value),
+    || returnVisible.value || detailVisible.value || exportVisible.value || moreOpenId.value !== null),
 })
 
 const EMPTY_TEXT: Record<Scope, string> = {
@@ -70,13 +70,27 @@ function onActionSuccess() {
 }
 
 const quickApproving = ref<number | null>(null)
+// 记录 ⋯ 菜单当前展开的订单，自动刷新期间跳过刷新避免把菜单关掉
+const moreOpenId = ref<number | null>(null)
+
+function onMoreVisible(order: OrderSummary, visible: boolean) {
+  if (visible) moreOpenId.value = order.id
+  else if (moreOpenId.value === order.id) moreOpenId.value = null
+}
 
 function changeScope(next: Scope) {
   selectScope(next)
-  if (route.query.scope) {
+  if (route.query.scope !== next) {
     void router.replace({ query: { ...route.query, scope: next } })
   }
 }
+
+// 手动改地址栏或浏览器前进/后退时同步当前队列；切标签触发的 replace 因值相同会在这里跳过
+watch(() => route.query.scope, (raw) => {
+  if (typeof raw !== 'string' || raw === scope.value) return
+  if (!SCOPES.some(item => item.key === raw)) return
+  selectScope(raw as Scope)
+})
 
 function isOwn(order: OrderSummary) {
   return currentUser.value?.id === order.user_id
@@ -403,7 +417,9 @@ onMounted(() => {
               <el-button class="detail-btn" :aria-label="`查看订单 ${order.id} 详情`" @click="openDetail(order)">详情</el-button>
               <template v-if="order.status === 0">
                 <el-button class="row-btn" :aria-label="`通过订单 ${order.id}`" @click="openAction(order, 'approve')">通过</el-button>
-                <el-dropdown trigger="click" popper-class="action-more-menu" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                <el-dropdown trigger="click" popper-class="action-more-menu"
+                  @visible-change="(visible: boolean) => onMoreVisible(order, visible)"
+                  @command="(command: string | number | object) => handleCommand(order, String(command))">
                   <el-button class="more-btn" :loading="quickApproving === order.id || cancellingId === order.id"
                     :aria-label="`订单 ${order.id} 更多操作`" title="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
                   <template #dropdown>
@@ -416,7 +432,9 @@ onMounted(() => {
               </template>
               <template v-else-if="order.status === 1 || order.status === 2">
                 <el-button class="row-btn" :aria-label="`登记归还订单 ${order.id}`" @click="openReturn(order)">登记归还</el-button>
-                <el-dropdown trigger="click" popper-class="action-more-menu" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                <el-dropdown trigger="click" popper-class="action-more-menu"
+                  @visible-change="(visible: boolean) => onMoreVisible(order, visible)"
+                  @command="(command: string | number | object) => handleCommand(order, String(command))">
                   <el-button class="more-btn" :aria-label="`订单 ${order.id} 更多操作`" title="更多操作">
                     <el-icon><MoreFilled /></el-icon>
                   </el-button>
@@ -448,7 +466,9 @@ onMounted(() => {
               <div v-if="order.status === 0" class="m-actions">
                 <el-button class="detail-btn" @click="openDetail(order)">详情</el-button>
                 <el-button class="row-btn m-primary" @click="openAction(order, 'approve')">通过</el-button>
-                <el-dropdown trigger="click" popper-class="action-more-menu" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                <el-dropdown trigger="click" popper-class="action-more-menu"
+                  @visible-change="(visible: boolean) => onMoreVisible(order, visible)"
+                  @command="(command: string | number | object) => handleCommand(order, String(command))">
                   <el-button class="more-btn" :loading="quickApproving === order.id || cancellingId === order.id"
                     aria-label="更多操作" title="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
                   <template #dropdown>
@@ -462,7 +482,9 @@ onMounted(() => {
               <div v-else-if="order.status === 1 || order.status === 2" class="m-actions">
                 <el-button class="detail-btn" @click="openDetail(order)">详情</el-button>
                 <el-button class="row-btn m-primary" @click="openReturn(order)">登记归还</el-button>
-                <el-dropdown trigger="click" popper-class="action-more-menu" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                <el-dropdown trigger="click" popper-class="action-more-menu"
+                  @visible-change="(visible: boolean) => onMoreVisible(order, visible)"
+                  @command="(command: string | number | object) => handleCommand(order, String(command))">
                   <el-button class="more-btn" aria-label="更多操作" title="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
