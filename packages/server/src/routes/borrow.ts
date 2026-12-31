@@ -361,6 +361,63 @@ router.get('/orders', async (req: Request, res: Response) => {
   res.json({ code: 200, msg: 'success', data: { list, page, pageSize, total, scope, counts } });
 });
 
+// GET /api/borrows/trend?days=7 — 近 N 天（含今天）每日申请单数与归还件数，按东八自然日统计
+router.get('/trend', async (req: Request, res: Response) => {
+  const daysParam = req.query.days;
+  let days = 7;
+  if (daysParam !== undefined) {
+    if (typeof daysParam !== 'string' || !/^\d+$/.test(daysParam)) {
+      res.status(400).json({ code: 400, msg: 'invalid_days', data: null });
+      return;
+    }
+    days = Number(daysParam);
+    if (days < 1 || days > 30) {
+      res.status(400).json({ code: 400, msg: 'invalid_days', data: null });
+      return;
+    }
+  }
+  const dayFormat = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+  });
+  const dayOf = (date: Date) => dayFormat.format(date);
+  const todayStart = Date.parse(`${dayOf(await dbNow())}T00:00:00+08:00`);
+  const from = new Date(todayStart - (days - 1) * 86400000);
+  const to = new Date(todayStart + 86400000 - 1);
+  const user = (req as AuthenticatedRequest).user;
+  const userId = Number(user.sub);
+  const [orders, returns] = await Promise.all([
+    prisma.borrowOrder.findMany({
+      where: {
+        submit_at: { gte: from, lte: to },
+        ...(user.role === 'admin' ? {} : { user_id: userId }),
+      },
+      select: { submit_at: true },
+    }),
+    prisma.returnRecord.findMany({
+      where: {
+        is_void: 0,
+        return_at: { gte: from, lte: to },
+        ...(user.role === 'admin' ? {} : { order: { user_id: userId } }),
+      },
+      select: { return_at: true, return_qty: true },
+    }),
+  ]);
+  const rows = new Map<string, { date: string; submitted: number; returned: number }>();
+  for (let i = days - 1; i >= 0; i -= 1) {
+    const date = dayOf(new Date(todayStart - i * 86400000));
+    rows.set(date, { date, submitted: 0, returned: 0 });
+  }
+  for (const order of orders) {
+    const row = rows.get(dayOf(order.submit_at));
+    if (row) row.submitted += 1;
+  }
+  for (const record of returns) {
+    const row = rows.get(dayOf(record.return_at));
+    if (row) row.returned += record.return_qty;
+  }
+  res.json({ code: 200, msg: 'success', data: { days, list: [...rows.values()] } });
+});
+
 // GET /api/borrows/:id
 router.get('/:id', async (req: Request, res: Response) => {
   const id = parseId(req.params.id);
