@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api, errorMessage, type ApiResponse } from '../api'
+import { sanitizeRedirect } from '../redirect'
 import { clearSession } from '../session'
 import { isStrongPassword, passwordRule } from '../password'
 
@@ -10,6 +11,7 @@ interface SessionData {
   role: string
 }
 
+const route = useRoute()
 const router = useRouter()
 const username = ref('')
 const name = ref('')
@@ -34,6 +36,10 @@ async function login() {
     return
   }
 
+  if (mode.value === 'register' && !/^[0-9A-Za-z]{4,50}$/.test(username.value.trim())) {
+    error.value = '学号/工号为 4-50 位字母或数字'
+    return
+  }
   if (mode.value === 'register' && !name.value.trim()) {
     error.value = '请输入姓名'
     return
@@ -71,7 +77,7 @@ async function login() {
     localStorage.setItem('token', session.token)
     localStorage.setItem('role', session.role)
     localStorage.setItem('username', username.value.trim())
-    await router.replace('/')
+    await router.replace(sanitizeRedirect(route.query.redirect) || '/')
   } catch (reason) {
     error.value = errorMessage(reason)
   } finally {
@@ -103,6 +109,7 @@ async function login() {
         <el-form label-position="top" @submit.prevent="login">
           <el-form-item label="学号/工号">
             <el-input v-model="username" :disabled="loading" autocomplete="username" maxlength="50" placeholder="请输入学号或工号" />
+            <p v-if="mode === 'register'" class="rule-hint">4-50 位字母或数字，注册后作为登录账号不可修改</p>
           </el-form-item>
           <el-form-item v-if="mode === 'register'" label="姓名">
             <el-input v-model="name" :disabled="loading" autocomplete="name" maxlength="50" placeholder="请输入真实姓名" />

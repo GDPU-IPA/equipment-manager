@@ -39,11 +39,19 @@ api.interceptors.response.use(response => {
 })
 
 const ERROR_TEXT: Record<string, string> = {
+  login_required: '请先登录或重新登录',
   admin_required: '需要管理员权限',
   user_not_active: '账号已停用，请联系管理员',
   session_expired: '登录状态已失效，请重新登录',
   username_already_exists: '该学号/工号已被注册',
+  invalid_username: '学号/工号为 4-50 位字母或数字',
   username_is_required_or_too_long: '学号/工号不能为空且不超过 50 个字符',
+  username_and_password_required: '请输入用户名和密码',
+  invalid_credentials: '用户名或密码错误',
+  password_rule: '密码需为 8-16 位，仅可使用字母、数字和 $@!%*?.&_-，且必须包含大写字母、小写字母、数字和符号',
+  too_many_login_attempts: '登录尝试次数过多，请稍后再试',
+  too_many_requests: '操作过于频繁，请稍后再试',
+  new_password_cannot_be_the_same_as_old: '新密码不能与旧密码相同',
   name_is_required_or_too_long: '姓名不能为空且不超过 50 个字符',
   invalid_name: '名称不能为空且不超过 100 个字符',
   invalid_email: '邮箱格式不正确',

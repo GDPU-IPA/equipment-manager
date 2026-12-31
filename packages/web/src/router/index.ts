@@ -3,6 +3,7 @@ import routes from '../routes'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { errorMessage } from '../api'
+import { sanitizeRedirect } from '../redirect'
 import { clearSession, currentUser, loadCurrentUser } from '../session'
 import { finishProgress, showRouteError, startProgress } from '../progress'
 
@@ -58,8 +59,24 @@ router.onError(error => {
 router.beforeEach(async (to, from) => {
     if (to.path !== from.path) startProgress()
     prefetchRoute(to.fullPath)
-    if (to.meta.layout === 'auth') return true
-    if (!localStorage.getItem('token')) return '/login'
+    const hasToken = Boolean(localStorage.getItem('token'))
+    const loginTarget = (target: string) => target === '/' ? '/login' : { path: '/login', query: { redirect: target } }
+    if (to.meta.layout === 'auth') {
+        if (!hasToken) return true
+        try {
+            if (!currentUser.value) await loadCurrentUser()
+        } catch (error) {
+            if (axios.isAxiosError(error) && error.response?.status === 401) {
+                clearSession()
+                return true
+            }
+            ElMessage.error(errorMessage(error))
+            throw error
+        }
+        if (to.path === '/login') return sanitizeRedirect(to.query.redirect) || '/'
+        return true
+    }
+    if (!hasToken) return loginTarget(to.fullPath)
     let user = currentUser.value
     if (!user) {
         try {
@@ -67,7 +84,7 @@ router.beforeEach(async (to, from) => {
         } catch (error) {
             if (axios.isAxiosError(error) && error.response?.status === 401) {
                 clearSession()
-                return '/login'
+                return loginTarget(to.fullPath)
             }
             ElMessage.error(errorMessage(error))
             throw error

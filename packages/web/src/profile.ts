@@ -26,3 +26,7 @@ export function initialOf(user?: ProfileOwner | null): string {
 export function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
 }
+
+export function isValidPhone(value: string): boolean {
+  return /^(?:(?:\+?86)?1[3-9]\d{9}|0\d{2,3}-?\d{7,8})$/.test(value)
+}

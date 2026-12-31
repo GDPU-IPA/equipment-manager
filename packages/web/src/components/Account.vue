@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { api, errorMessage, type ApiResponse } from '../api'
 import { applyCurrentUser, currentUser, updateSessionToken, type CurrentUser } from '../session'
-import { isValidEmail, profileField } from '../profile'
+import { isValidEmail, isValidPhone, profileField } from '../profile'
 import { isStrongPassword, passwordRule } from '../password'
 const account = ref({ username: '', name: '', email: '', phone: '' })
 const profileSaving = ref(false)
@@ -32,9 +32,14 @@ async function saveAccount() {
     profileError.value = '请输入正确的邮箱'
     return
   }
+  if (account.value.phone.trim() && !isValidPhone(account.value.phone.trim())) {
+    profileError.value = '请输入正确的联系电话'
+    return
+  }
   profileSaving.value = true
   try {
-    const { data } = await api.patch<ApiResponse<CurrentUser>>('/user/me', account.value)
+    const payload = { name: account.value.name, email: account.value.email, phone: account.value.phone }
+    const { data } = await api.patch<ApiResponse<CurrentUser>>('/user/me', payload)
     applyCurrentUser(data.data)
     profileSuccess.value = '账号信息保存成功'
   } catch (reason) { profileError.value = errorMessage(reason) }
@@ -55,6 +60,10 @@ async function save() {
   }
   if (newPassword.value !== confirmation.value) {
     error.value = '两次输入的新密码不一致'
+    return
+  }
+  if (newPassword.value === oldPassword.value) {
+    error.value = '新密码不能与旧密码相同'
     return
   }
   if (!isStrongPassword(newPassword.value)) {
@@ -91,8 +100,9 @@ async function save() {
         <el-alert v-if="profileSuccess" :title="profileSuccess" type="success" show-icon class="message" />
         <el-form label-position="top" :disabled="profileSaving" @submit.prevent="saveAccount">
           <div class="form-row">
-            <el-form-item label="学号/工号" required>
-              <el-input v-model="account.username" maxlength="50" autocomplete="username" placeholder="学号或工号" />
+            <el-form-item label="学号/工号">
+              <el-input v-model="account.username" maxlength="50" disabled />
+              <p class="field-hint">学号/工号为登录账号，不可修改；如有误请联系管理员。</p>
             </el-form-item>
             <el-form-item label="姓名" required>
               <el-input v-model="account.name" maxlength="50" autocomplete="name" placeholder="真实姓名" />
@@ -103,7 +113,7 @@ async function save() {
               <el-input v-model="account.email" maxlength="254" autocomplete="email" placeholder="选填" />
             </el-form-item>
             <el-form-item label="联系电话">
-              <el-input v-model="account.phone" maxlength="30" autocomplete="tel" placeholder="选填" />
+              <el-input v-model="account.phone" maxlength="30" autocomplete="tel" placeholder="手机号或带区号固话（选填）" />
             </el-form-item>
           </div>
           <el-button type="primary" native-type="submit" :loading="profileSaving">保存账号信息</el-button>

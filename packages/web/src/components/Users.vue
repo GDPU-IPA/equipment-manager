@@ -5,7 +5,7 @@ import { User as UserIcon } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { isStrongPassword, passwordRule } from '../password'
 import { applyCurrentUser, currentUser, updateSessionToken } from '../session'
-import { displayNameOf, initialOf, isValidEmail, profileField, profileRecord } from '../profile'
+import { displayNameOf, initialOf, isValidEmail, isValidPhone, profileField, profileRecord } from '../profile'
 
 interface UserRecord {
   id: number
@@ -196,6 +196,10 @@ async function saveProfile() {
     formError.value = '请输入正确的邮箱'
     return
   }
+  if (phone && !isValidPhone(phone)) {
+    formError.value = '请输入正确的联系电话'
+    return
+  }
   saving.value = true
   try {
     const { data } = await api.patch<ApiResponse<UserRecord>>(`/user/${managing.value.id}/profile`, {
@@ -370,7 +374,7 @@ onMounted(() => loadUsers())
           <el-input v-model="profileForm.email" maxlength="254" type="email" placeholder="选填" />
         </el-form-item>
         <el-form-item label="联系电话">
-          <el-input v-model="profileForm.phone" maxlength="30" placeholder="选填" />
+          <el-input v-model="profileForm.phone" maxlength="30" placeholder="手机号或带区号固话（选填）" />
         </el-form-item>
         <div class="drawer-footer">
           <el-button :disabled="saving" @click="closeManage">取消</el-button>
