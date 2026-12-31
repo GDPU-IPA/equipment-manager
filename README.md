@@ -135,11 +135,8 @@ pnpm --filter server start
 ```bash
 git fetch && git reset --hard origin/develop
 pnpm install && pnpm build
-# 已有数据库需先执行一次本次增量 SQL（可重复执行）
-pnpm --filter server db:apply-manual
 # 重启后端进程
 ```
-> 本次更新包含用户表字段、登出黑名单表与借还查询索引，需要执行上面的增量 SQL（新库直接 `pnpm db:push` 即可）。该脚本只做新增，不会改动已有列类型。
 更新后访问 `/api/health`，返回 `{"status":"ok"}` 表示服务正常；如需确认新进程已生效，用管理员 token 访问 `/api/health/details` 查看 `startedAt` 是否变化。
 
 4. 数据库备份：建议每天用 `pg_dump` 备份一次并保留最近若干份，例如：

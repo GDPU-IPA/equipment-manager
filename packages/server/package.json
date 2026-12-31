@@ -10,7 +10,6 @@
     "test": "echo \"No unit tests in this branch; run pnpm --filter server exec tsc --noEmit instead\"",
     "start": "node dist/index.js",
     "db:push": "prisma db push",
-    "db:apply-manual": "prisma db execute --schema prisma/schema.prisma --file prisma/manual/20270101-auth-and-indexes.sql",
     "db:studio": "prisma studio",
     "admin:create": "tsx src/scripts/create-admin.ts",
     "postinstall": "prisma generate"

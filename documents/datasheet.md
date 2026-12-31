@@ -145,7 +145,7 @@
 - `return_record`：`(order_id)`、`(return_at)`、`(item_id)`
 - `revoked_token`：`(expires_at)`
 
-> 表结构以 `packages/server/prisma/schema.prisma` 为准；已有数据库升级使用 `packages/server/prisma/manual/20270101-auth-and-indexes.sql`。
+> 表结构以 `packages/server/prisma/schema.prisma` 为准；数据库结构变更后执行 `pnpm db:push` 同步（新增字段、表与索引均只做增量，不会删除已有列类型）。
 
 ## 数据流转说明
 
