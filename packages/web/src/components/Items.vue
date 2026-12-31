@@ -5,10 +5,19 @@ import { Box, Plus, Search } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { dateStamp, downloadCsv } from '../csv'
 import { flattenCategoryTree } from '../categories'
+import { formatShort, type OrderSummary } from '../order'
 
 interface Category { id: number; parent_id: number; name: string; sort_order: number; status: number }
 interface Item { id: number; name: string; category_id: number; description: string | null; total_stock: number; available_stock: number; status: number; category?: Category }
 interface ItemForm { name: string; category_id?: number; description: string; total_stock: number }
+interface BorrowedLine {
+  order_id: number
+  user_name: string
+  username: string
+  borrow_qty: number
+  returned_qty: number
+  due_date: string | null
+}
 interface EquipSummary { total: number; available: number; out: number; disabled: number }
 type StockState = '' | 'available' | 'out' | 'disabled'
 
@@ -33,6 +42,11 @@ const formError = ref('')
 const borrowedStock = ref(0)
 const form = ref<ItemForm>({ name: '', description: '', total_stock: 0 })
 const nameInputRef = ref<{ focus: () => void }>()
+const showBorrowed = ref(false)
+const borrowedLoading = ref(false)
+const borrowedError = ref('')
+const borrowedLines = ref<BorrowedLine[]>([])
+let borrowedReq = 0
 
 const hasFilter = computed(() => Boolean(keyword.value.trim() || categoryId.value !== undefined || state.value))
 const previewAvailable = computed(() => Math.max((form.value.total_stock || 0) - borrowedStock.value, 0))
@@ -124,6 +138,7 @@ async function exportCsv() {
         item.description || '',
         item.total_stock,
         item.available_stock,
+        item.total_stock - item.available_stock,
         item.status === 1 ? '启用' : '停用',
       ]))
       if (rows.length >= data.data.total || data.data.list.length === 0) break
@@ -133,7 +148,7 @@ async function exportCsv() {
       ElMessage.warning('当前筛选下没有可导出的器材')
       return
     }
-    downloadCsv(`器材清单-${dateStamp()}.csv`, ['器材名称', '分类', '描述', '总库存', '可用库存', '状态'], rows)
+    downloadCsv(`器材清单-${dateStamp()}.csv`, ['器材名称', '分类', '描述', '总库存', '可用库存', '已借出', '状态'], rows)
     ElMessage.success(`已导出 ${rows.length} 条器材`)
   } catch (reason) {
     ElMessage.error(errorMessage(reason))
@@ -233,10 +248,71 @@ function resetForm(keepCategory: boolean) {
   form.value = { name: '', description: '', total_stock: 0, category_id: keepCategory ? form.value.category_id : undefined }
 }
 
+function resetBorrowedPanel() {
+  borrowedReq += 1
+  showBorrowed.value = false
+  borrowedLoading.value = false
+  borrowedError.value = ''
+  borrowedLines.value = []
+}
+
+async function loadBorrowed(itemId: number) {
+  const req = ++borrowedReq
+  borrowedLoading.value = true
+  borrowedError.value = ''
+  try {
+    const lines: BorrowedLine[] = []
+    let fetched = 0
+    let page = 1
+    while (true) {
+      const { data } = await api.get<ApiResponse<{ list: OrderSummary[]; total: number }>>('/borrows/orders', {
+        params: { scope: 'borrowed', page, pageSize: 50 },
+      })
+      if (req !== borrowedReq) return
+      const result = data.data
+      fetched += result.list.length
+      for (const order of result.list) {
+        for (const line of order.items) {
+          if (line.item_id === itemId && line.borrow_qty > line.returned_qty) {
+            lines.push({
+              order_id: order.id,
+              user_name: order.user_name,
+              username: order.username,
+              borrow_qty: line.borrow_qty,
+              returned_qty: line.returned_qty,
+              due_date: order.due_date,
+            })
+          }
+        }
+      }
+      if (fetched >= result.total || result.list.length === 0 || page >= 200) break
+      page += 1
+    }
+    borrowedLines.value = lines.sort((a, b) =>
+      (a.due_date || '9999').localeCompare(b.due_date || '9999') || a.order_id - b.order_id)
+  } catch (reason) {
+    if (req === borrowedReq) borrowedError.value = errorMessage(reason)
+  } finally {
+    if (req === borrowedReq) borrowedLoading.value = false
+  }
+}
+
+async function toggleBorrowedList() {
+  if (!editingId.value) return
+  if (showBorrowed.value) {
+    showBorrowed.value = false
+    return
+  }
+  showBorrowed.value = true
+  borrowedLines.value = []
+  await loadBorrowed(editingId.value)
+}
+
 function openCreate() {
   borrowedStock.value = 0
   editingId.value = undefined
   editingCategoryId.value = undefined
+  resetBorrowedPanel()
   resetForm(false)
   drawerVisible.value = true
   nextTick(() => nameInputRef.value?.focus())
@@ -248,6 +324,7 @@ function openEdit(item: Item) {
   editingId.value = item.id
   editingCategoryId.value = item.category_id
   form.value = { name: item.name, category_id: item.category_id, description: item.description || '', total_stock: item.total_stock }
+  resetBorrowedPanel()
   drawerVisible.value = true
 }
 
@@ -367,6 +444,13 @@ onMounted(() => {
               </div>
             </template>
           </el-table-column>
+          <el-table-column label="借出中" width="86" align="center">
+            <template #default="{ row }">
+              <strong :class="{ zero: row.total_stock - row.available_stock === 0 }">
+                {{ row.total_stock - row.available_stock }}
+              </strong>
+            </template>
+          </el-table-column>
           <el-table-column label="启用" width="84">
             <template #default="{ row }">
               <span class="switch-wrap" @click.stop>
@@ -440,6 +524,23 @@ onMounted(() => {
         <div><span>编号</span><strong>#{{ editingId }}</strong></div>
         <div><span>已借出</span><strong>{{ borrowedStock }} 件</strong></div>
         <div><span>保存后可借</span><strong>{{ previewAvailable }} 件</strong></div>
+      </div>
+      <div v-if="editingId" class="borrowed-panel">
+        <el-button v-if="borrowedStock > 0" link type="primary" size="small" @click="toggleBorrowedList">
+          {{ showBorrowed ? '收起在借明细' : `查看在借明细（${borrowedStock} 件）` }}
+        </el-button>
+        <template v-if="showBorrowed">
+          <div v-if="borrowedLoading" class="borrowed-hint">正在加载在借明细…</div>
+          <div v-else-if="borrowedError" class="borrowed-hint error">{{ borrowedError }}</div>
+          <div v-else-if="!borrowedLines.length" class="borrowed-hint">当前没有在借记录</div>
+          <ul v-else class="borrowed-list">
+            <li v-for="line in borrowedLines" :key="`${line.order_id}-${line.username}`">
+              <span class="borrowed-user">{{ line.user_name }}（{{ line.username }}）</span>
+              <span>借 {{ line.borrow_qty }} · 已还 {{ line.returned_qty }} · 未还 {{ line.borrow_qty - line.returned_qty }}</span>
+              <span>应还 {{ line.due_date ? formatShort(line.due_date) : '未设置' }}</span>
+            </li>
+          </ul>
+        </template>
       </div>
       <el-alert v-if="formError" :title="formError" type="error" show-icon class="message" />
       <el-form label-position="top" :disabled="saving" @submit.prevent>
@@ -741,6 +842,46 @@ onMounted(() => {
 .drawer-meta strong {
   font-size: 14px;
   color: #142b5d;
+}
+
+.borrowed-panel {
+  margin: -6px 0 14px;
+}
+
+.borrowed-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.borrowed-hint.error {
+  color: #b42318;
+}
+
+.borrowed-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.borrowed-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  background: #f8faff;
+  font-size: 12px;
+  color: #475467;
+}
+
+.borrowed-user {
+  color: #142b5d;
+  font-weight: 600;
 }
 
 .form-row {
