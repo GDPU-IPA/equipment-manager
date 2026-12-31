@@ -6,10 +6,10 @@ import {
   isLateReturn,
   isOrderOverdue,
   overdueText,
-  relativeTime,
-  returnInfoText,
-  statusTagType,
   orderStatusText,
+  relativeTime,
+  remainingHint,
+  returnInfoText,
   type OrderSummary,
 } from '../order'
 
@@ -23,50 +23,56 @@ const isOwn = computed(() => currentUser.value?.id === props.order.user_id)
 const avatarHue = computed(() => ((Number(props.order.user_id) || 0) * 47 + 210) % 360)
 const returnInfo = computed(() => returnInfoText(props.order))
 const returnLate = computed(() => isLateReturn(props.order.due_date, props.order.last_return_at))
+const overdue = computed(() => isOrderOverdue(props.order))
+const dueHint = computed(() => props.order.status === 1 ? remainingHint(props.order.due_date) : '')
+const tone = computed(() => {
+  const status = props.order.status
+  if (status === 0) return 'pending'
+  if (status === 1 || status === 2) return 'active'
+  if (status === 3) return 'done'
+  return 'cancelled'
+})
 </script>
 
 <template>
-  <article class="order-card">
+  <article class="order-card" :class="{ overdue }">
     <header class="order-head">
       <div class="order-who">
         <span v-if="showUser" class="avatar" :style="{ '--avatar-hue': avatarHue }">{{ initial }}</span>
         <div class="who-text">
-          <template v-if="showUser">
-            <strong>
-              {{ order.user_name }}
-              <el-tag v-if="isOwn" size="small" round effect="plain" class="mine-tag">我的申请</el-tag>
-            </strong>
-            <span :title="formatShort(order.submit_at)">{{ order.username }} · #{{ order.id }} · {{ relativeTime(order.submit_at) }}提交</span>
-          </template>
-          <template v-else>
-            <strong>订单 #{{ order.id }}</strong>
-            <span :title="formatShort(order.submit_at)">{{ relativeTime(order.submit_at) }}提交</span>
-          </template>
+          <div class="who-top">
+            <strong class="who-name">{{ showUser ? order.user_name : `订单 #${order.id}` }}</strong>
+            <span v-if="showUser && isOwn" class="self-mark">我的申请</span>
+          </div>
+          <span class="who-sub" :title="formatShort(order.submit_at)">
+            {{ showUser ? `${order.username} · #${order.id}` : relativeTime(order.submit_at) + '提交' }}
+          </span>
         </div>
       </div>
-      <div class="order-status">
-        <el-tag v-if="isOrderOverdue(order)" type="danger" effect="dark" round size="small">{{ overdueText(order.due_date) }}</el-tag>
-        <el-tag :type="statusTagType(order.status)" effect="light" round size="small">{{ orderStatusText(order.status) }}</el-tag>
-      </div>
+      <span class="status-text" :class="`tone-${tone}`">
+        <i class="status-dot" aria-hidden="true"></i>{{ orderStatusText(order.status) }}
+      </span>
     </header>
 
     <div class="order-items">
-      <span v-for="line in order.items" :key="line.item_id" class="item-pill">
+      <span v-for="line in order.items" :key="line.item_id" class="item-line">
         {{ line.item_name }} <em>×{{ line.borrow_qty }}</em>
         <small v-if="line.returned_qty > 0 && order.status !== 3">已还 {{ line.returned_qty }}</small>
       </span>
     </div>
-    <p v-if="order.remark" class="order-remark">备注：{{ order.remark }}</p>
+    <p v-if="order.remark" class="order-remark" :title="order.remark">备注：{{ order.remark }}</p>
 
-    <footer class="order-foot">
-      <div class="order-due">
-        <template v-if="order.due_date"><span class="muted">应还</span> {{ formatShort(order.due_date) }}</template>
-        <template v-else><span class="muted">{{ order.status === 0 ? '等待管理员审批' : '未设置应还时间' }}</span></template>
-        <template v-if="returnInfo">
-          <span class="due-sep" aria-hidden="true">·</span>
-          <span class="return-info" :class="{ late: returnLate }">{{ returnInfo }}</span>
-        </template>
-      </div>
+    <div class="order-meta">
+      <template v-if="order.due_date">
+        <span class="due-text" :class="{ late: overdue }">应还 {{ formatShort(order.due_date) }}</span>
+        <span v-if="overdue" class="overdue-badge">{{ overdueText(order.due_date) }}</span>
+        <span v-else-if="dueHint" class="due-hint">{{ dueHint }}</span>
+      </template>
+      <span v-else class="due-text muted">{{ order.status === 0 ? '等待管理员审批' : '未设置应还时间' }}</span>
+      <span v-if="returnInfo" class="return-info" :class="{ late: returnLate }">{{ returnInfo }}</span>
+    </div>
+
+    <footer v-if="$slots.actions" class="order-foot">
       <div class="order-actions">
         <slot name="actions" />
       </div>
@@ -76,20 +82,19 @@ const returnLate = computed(() => isLateReturn(props.order.due_date, props.order
 
 <style scoped>
 .order-card {
-  padding: 16px;
+  padding: 12px 14px;
   border: 1px solid var(--app-border);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--app-surface);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .order-card + .order-card {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 
-.order-card:hover {
-  border-color: var(--app-border-strong);
-  box-shadow: var(--app-shadow-md);
+.order-card.overdue {
+  border-left: 3px solid var(--app-danger);
 }
 
 .order-head {
@@ -102,20 +107,20 @@ const returnLate = computed(() => isLateReturn(props.order.due_date, props.order
 .order-who {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
 .avatar {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   background: hsl(var(--avatar-hue, 220) 45% 45% / 0.16);
   color: hsl(var(--avatar-hue, 220) 45% 32%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -128,123 +133,172 @@ const returnLate = computed(() => isLateReturn(props.order.due_date, props.order
 .who-text {
   display: flex;
   flex-direction: column;
+  gap: 1px;
   min-width: 0;
   line-height: 1.35;
 }
 
-.who-text strong {
-  font-size: 14px;
-  color: var(--app-text);
-}
-
-.mine-tag {
-  margin-left: 4px;
-  vertical-align: 0;
-  font-weight: 500;
-}
-
-.who-text span {
-  font-size: 12px;
-  color: var(--app-muted);
-}
-
-.order-status {
+.who-top {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
+}
+
+.who-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text-strong);
+}
+
+.self-mark {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--app-primary-soft);
+  color: var(--app-primary-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.who-sub {
+  font-size: 12px;
+  color: var(--app-text-muted);
+}
+
+.status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.tone-pending {
+  color: var(--app-warning-text);
+}
+
+.tone-active {
+  color: var(--app-primary);
+}
+
+.tone-done {
+  color: var(--app-success-text);
+}
+
+.tone-cancelled {
+  color: var(--app-muted);
 }
 
 .order-items {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
+  gap: 2px 12px;
+  margin-top: 8px;
 }
 
-.item-pill {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--app-surface-muted);
-  color: var(--app-text-secondary);
+.item-line {
   font-size: 13px;
+  color: var(--app-text);
   line-height: 1.5;
 }
 
-.item-pill em {
+.item-line em {
   font-style: normal;
   font-weight: 600;
   color: var(--app-primary);
 }
 
-.item-pill small {
+.item-line small {
+  margin-left: 3px;
   font-size: 11px;
-  color: var(--app-muted);
+  color: var(--app-text-muted);
 }
 
 .order-remark {
-  margin: 8px 0 0;
+  margin: 3px 0 0;
   font-size: 12px;
   color: var(--app-text-muted);
   line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 
-.order-foot {
+.order-meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 12px;
+  gap: 4px 8px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
-.order-due {
-  font-size: 13px;
+.due-text {
   color: var(--app-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
-.due-sep {
-  margin: 0 4px;
-  color: var(--app-text-faint);
+.due-text.late {
+  color: var(--app-danger-text);
+  font-weight: 500;
+}
+
+.due-text.muted {
+  color: var(--app-text-muted);
+}
+
+.due-hint {
+  font-size: 12px;
+  color: var(--app-text-muted);
+}
+
+.overdue-badge {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--app-danger-soft);
+  color: var(--app-danger-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
 }
 
 .return-info {
-  color: var(--app-text-secondary);
+  font-size: 12px;
+  color: var(--app-text-muted);
 }
 
 .return-info.late {
   color: var(--app-danger-text);
 }
 
-.muted {
-  font-size: 12px;
-  color: var(--app-muted);
+.order-foot {
+  margin-top: 10px;
 }
 
 .order-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-@media (max-width: 768px) {
-  .order-card {
-    padding: 12px;
-  }
-
-  .order-foot {
-    align-items: flex-start;
-  }
-
-  .order-actions {
-    width: 100%;
-    justify-content: flex-end;
-  }
 }
 </style>

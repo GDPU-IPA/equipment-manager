@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, Refresh, Tickets } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Filter, MoreFilled, Refresh, Tickets } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 import {
   dueAfterDays,
@@ -11,6 +11,7 @@ import {
   isOrderOverdue,
   overdueText,
   orderStatusText,
+  remainingHint,
   returnInfoText,
   returnTimingText,
   SCOPES,
@@ -48,6 +49,10 @@ const EMPTY_TEXT: Record<Scope, string> = {
   cancelled: '没有已取消的订单',
 }
 
+// 移动端默认收起时间筛选，避免筛选区占掉半屏
+const mobileFilterOpen = ref(false)
+const hasTimeFilter = computed(() => dateRange.value !== null)
+
 // 审批通过 / 修改应还时间
 const actionVisible = ref(false)
 const actionMode = ref<'approve' | 'due'>('approve')
@@ -75,6 +80,14 @@ function changeScope(next: Scope) {
 
 function isOwn(order: OrderSummary) {
   return currentUser.value?.id === order.user_id
+}
+
+function avatarHue(order: OrderSummary) {
+  return ((Number(order.user_id) || 0) * 47 + 210) % 360
+}
+
+function initial(order: OrderSummary) {
+  return order.user_name.slice(0, 1).toUpperCase()
 }
 
 function itemsSummary(order: OrderSummary) {
@@ -111,15 +124,43 @@ function returnedQty(order: OrderSummary) {
   return order.items.reduce((sum, line) => sum + line.returned_qty, 0)
 }
 
-// 表格里压成单行保持行高，完整文案放到 title
-function tableReturnInfo(order: OrderSummary) {
-  if (!order.last_return_at) return ''
-  const time = formatShort(order.last_return_at).slice(5)
-  if (order.status === 2) return `最近归还 ${time}`
-  if (order.status !== 3) return ''
-  const timing = returnTimingText(order.due_date, order.last_return_at)
-  if (!timing || timing === '按时归还') return `${time} 归还 · 按时`
-  return `${time} 归还 · ${timing.replace(/归还$/, '')}`
+function short(value: string | null) {
+  return formatShort(value).slice(5)
+}
+
+// 行内第二行：按状态展示最有用的那一句，而不是固定堆叠提交/应还/归还三组时间
+function stateLine(order: OrderSummary) {
+  if (order.status === 3 && order.last_return_at) {
+    const timing = returnTimingText(order.due_date, order.last_return_at)
+    const label = !timing || timing === '按时归还' ? '按时' : timing.replace(/归还$/, '')
+    return `已于 ${short(order.last_return_at)} 归还 · ${label}`
+  }
+  if (order.status === 2) {
+    const parts = [`已还 ${returnedQty(order)}/${totalQty(order)}`]
+    if (order.due_date) {
+      const hint = remainingHint(order.due_date)
+      parts.push(`应还 ${short(order.due_date)}${hint ? ` · ${hint}` : ''}`)
+    } else {
+      parts.push('未设置应还时间')
+    }
+    return parts.join(' · ')
+  }
+  if (order.status === 1) {
+    if (!order.due_date) return '未设置应还时间'
+    const hint = remainingHint(order.due_date)
+    return `应还 ${short(order.due_date)}${hint ? ` · ${hint}` : ''}`
+  }
+  return `提交于 ${short(order.submit_at)}`
+}
+
+function stateLineLate(order: OrderSummary) {
+  return order.status === 3 && isLateReturn(order.due_date, order.last_return_at)
+}
+
+function stateLineTitle(order: OrderSummary) {
+  if (order.status === 3) return returnInfoText(order)
+  if (order.due_date) return `应还 ${formatShort(order.due_date)}`
+  return `提交于 ${formatShort(order.submit_at)}`
 }
 
 function handleCommand(order: OrderSummary, command: string) {
@@ -285,10 +326,13 @@ onMounted(() => {
           <el-icon><Tickets /></el-icon>
           <span>我的借用</span>
         </el-button>
-        <el-button @click="exportVisible = true">导出明细</el-button>
-        <el-button :loading="loading" @click="loadOrders()">
+        <el-button class="hide-sm-text" aria-label="导出明细" title="导出明细" @click="exportVisible = true">
+          <el-icon><Download /></el-icon>
+          <span class="btn-text">导出明细</span>
+        </el-button>
+        <el-button class="hide-sm-text" :loading="loading" aria-label="刷新" title="刷新" @click="loadOrders()">
           <el-icon><Refresh /></el-icon>
-          <span>刷新</span>
+          <span class="btn-text">刷新</span>
         </el-button>
       </div>
     </div>
@@ -298,7 +342,16 @@ onMounted(() => {
         <OrderTabs :scope="scope" :counts="counts" @select="changeScope" />
         <div class="filter-row">
           <KeywordFilter v-model="keyword" />
-          <DateRangeFilter v-model="dateRange" v-model:field="dateField" />
+          <button type="button" class="filter-toggle" :class="{ active: mobileFilterOpen || hasTimeFilter }"
+            :aria-expanded="mobileFilterOpen" aria-controls="borrow-time-filter" @click="mobileFilterOpen = !mobileFilterOpen">
+            <el-icon><Filter /></el-icon>
+            <span>筛选</span>
+            <span v-if="hasTimeFilter" class="filter-count">1</span>
+            <el-icon class="filter-caret" :class="{ open: mobileFilterOpen }"><ArrowDown /></el-icon>
+          </button>
+          <div id="borrow-time-filter" class="filter-time" :class="{ open: mobileFilterOpen }">
+            <DateRangeFilter v-model="dateRange" v-model:field="dateField" />
+          </div>
         </div>
       </div>
 
@@ -317,123 +370,113 @@ onMounted(() => {
         </el-button>
       </div>
       <template v-else>
-        <el-table v-loading="loading" :data="orders" row-key="id" class="desktop-only borrow-table">
-          <el-table-column label="借用人" min-width="168">
-            <template #default="{ row }">
-              <div class="who-cell">
-                <span class="who-line">
-                  <strong class="who-name">{{ row.user_name }}</strong>
-                  <span v-if="isOwn(row)" class="self-mark">我的申请</span>
+        <div v-loading="loading" class="order-list desktop-only">
+          <article v-for="order in orders" :key="order.id" class="order-row"
+            :class="{ 'is-pending': order.status === 0, 'is-overdue': isOrderOverdue(order) }">
+            <div class="row-who">
+              <span class="avatar" :style="{ '--avatar-hue': avatarHue(order) }">{{ initial(order) }}</span>
+              <div class="who-text">
+                <div class="who-top">
+                  <strong class="who-name">{{ order.user_name }}</strong>
+                  <span v-if="isOwn(order)" class="self-mark">我的申请</span>
+                </div>
+                <span class="who-sub">{{ order.username }} · #{{ order.id }}</span>
+              </div>
+            </div>
+
+            <div class="row-items" :title="itemsTitle(order)">
+              <span class="items-text">{{ itemsSummary(order) }}</span>
+              <span v-if="itemsMeta(order)" class="items-sub">{{ itemsMeta(order) }}</span>
+            </div>
+
+            <div class="row-state">
+              <div class="state-top">
+                <span class="status-text" :class="`tone-${statusTone(order.status)}`">
+                  <i class="status-dot" aria-hidden="true"></i>{{ orderStatusText(order.status) }}
                 </span>
-                <span class="who-sub">{{ row.username }} · #{{ row.id }}</span>
+                <span v-if="isOrderOverdue(order)" class="overdue-badge">{{ overdueText(order.due_date) }}</span>
               </div>
-            </template>
-          </el-table-column>
-          <el-table-column label="器材" min-width="230">
-            <template #default="{ row }">
-              <div class="items-cell" :title="itemsTitle(row)">
-                <span class="items-text">{{ itemsSummary(row) }}</span>
-                <span v-if="itemsMeta(row)" class="items-sub">{{ itemsMeta(row) }}</span>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column label="状态" width="128">
-            <template #default="{ row }">
-              <div class="status-cell">
-                <span class="status-text" :class="`tone-${statusTone(row.status)}`">
-                  <i class="status-dot" aria-hidden="true"></i>{{ orderStatusText(row.status) }}
-                </span>
-                <span v-if="isOrderOverdue(row)" class="overdue-badge">{{ overdueText(row.due_date) }}</span>
-                <span v-if="row.status === 2" class="status-sub">已还 {{ returnedQty(row) }}/{{ totalQty(row) }}</span>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column label="提交时间" width="140">
-            <template #default="{ row }">
-              <span class="time-muted">{{ formatShort(row.submit_at) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="应还时间" width="184">
-            <template #default="{ row }">
-              <div class="due-cell">
-                <span v-if="row.due_date" class="due-main">{{ formatShort(row.due_date) }}</span>
-                <span v-else class="due-note">{{ row.status === 0 ? '通过时设置' : '—' }}</span>
-                <span v-if="tableReturnInfo(row)" class="return-line" :title="returnInfoText(row)"
-                  :class="{ late: isLateReturn(row.due_date, row.last_return_at) }">{{ tableReturnInfo(row) }}</span>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="210" align="right">
-            <template #default="{ row }">
-              <div class="row-actions">
-                <template v-if="row.status === 0">
-                  <el-button type="primary" :aria-label="`通过订单 ${row.id}`"
-                    @click="openAction(row, 'approve')">通过</el-button>
-                  <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(row, String(command))">
-                    <el-button :loading="quickApproving === row.id || cancellingId === row.id"
-                      :aria-label="`订单 ${row.id} 更多操作`">
-                      <span>更多</span>
-                      <el-icon class="el-icon--right"><ArrowDown /></el-icon>
-                    </el-button>
-                    <template #dropdown>
-                      <el-dropdown-menu>
-                        <el-dropdown-item command="quick-approve" :disabled="quickApproving !== null">快速通过（7 天）</el-dropdown-item>
-                        <el-dropdown-item command="detail">订单详情</el-dropdown-item>
-                        <el-dropdown-item command="cancel" divided :disabled="cancellingId !== null">取消订单</el-dropdown-item>
-                      </el-dropdown-menu>
-                    </template>
-                  </el-dropdown>
-                </template>
-                <template v-else-if="row.status === 1 || row.status === 2">
-                  <el-button type="primary" :aria-label="`登记归还订单 ${row.id}`"
-                    @click="openReturn(row)">登记归还</el-button>
-                  <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(row, String(command))">
-                    <el-button :aria-label="`订单 ${row.id} 更多操作`">
-                      <span>更多</span>
-                      <el-icon class="el-icon--right"><ArrowDown /></el-icon>
-                    </el-button>
-                    <template #dropdown>
-                      <el-dropdown-menu>
-                        <el-dropdown-item command="due">修改应还时间</el-dropdown-item>
-                        <el-dropdown-item v-if="row.due_date" command="remind">复制催还文案</el-dropdown-item>
-                        <el-dropdown-item command="detail" divided>订单详情</el-dropdown-item>
-                      </el-dropdown-menu>
-                    </template>
-                  </el-dropdown>
-                </template>
-                <template v-else-if="row.status === 4">
-                  <el-button :loading="restoringId === row.id"
-                    :disabled="restoringId !== null && restoringId !== row.id"
-                    :aria-label="`恢复订单 ${row.id} 为待审批`" title="恢复为待审批"
-                    @click="restoreOrder(row)">恢复</el-button>
-                  <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-                </template>
-                <el-button v-else link type="primary" @click="openDetail(row)">详情</el-button>
-              </div>
-            </template>
-          </el-table-column>
-        </el-table>
+              <span class="state-sub" :class="{ late: stateLineLate(order) }" :title="stateLineTitle(order)">{{ stateLine(order) }}</span>
+            </div>
+
+            <div class="row-actions">
+              <template v-if="order.status === 0">
+                <el-button type="primary" :aria-label="`通过订单 ${order.id}`" @click="openAction(order, 'approve')">通过</el-button>
+                <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                  <el-button class="more-btn" circle text :loading="quickApproving === order.id || cancellingId === order.id"
+                    :aria-label="`订单 ${order.id} 更多操作`" title="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="quick-approve" :disabled="quickApproving !== null">快速通过（7 天）</el-dropdown-item>
+                      <el-dropdown-item command="detail">订单详情</el-dropdown-item>
+                      <el-dropdown-item command="cancel" divided :disabled="cancellingId !== null">取消订单</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </template>
+              <template v-else-if="order.status === 1 || order.status === 2">
+                <el-button type="primary" :aria-label="`登记归还订单 ${order.id}`" @click="openReturn(order)">登记归还</el-button>
+                <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                  <el-button class="more-btn" circle text :aria-label="`订单 ${order.id} 更多操作`" title="更多操作">
+                    <el-icon><MoreFilled /></el-icon>
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="due">修改应还时间</el-dropdown-item>
+                      <el-dropdown-item v-if="order.due_date" command="remind">复制催还文案</el-dropdown-item>
+                      <el-dropdown-item command="detail" divided>订单详情</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </template>
+              <template v-else-if="order.status === 4">
+                <el-button :loading="restoringId === order.id"
+                  :disabled="restoringId !== null && restoringId !== order.id"
+                  :aria-label="`恢复订单 ${order.id} 为待审批`" title="恢复为待审批"
+                  @click="restoreOrder(order)">恢复</el-button>
+                <el-button link type="primary" @click="openDetail(order)">详情</el-button>
+              </template>
+              <el-button v-else link type="primary" @click="openDetail(order)">详情</el-button>
+            </div>
+          </article>
+        </div>
 
         <div v-loading="loading" class="order-list mobile-only">
           <OrderCard v-for="order in orders" :key="order.id" :order="order" show-user>
             <template #actions>
-              <template v-if="order.status === 0">
-                <el-button size="small" :loading="cancellingId === order.id" @click="cancelBorrow(order)">取消订单</el-button>
-                <el-button size="small" type="success" plain :loading="quickApproving === order.id"
-                  :disabled="quickApproving !== null && quickApproving !== order.id"
-                  @click="quickApprove(order)">快速通过（7 天）</el-button>
-                <el-button size="small" type="primary" @click="openAction(order, 'approve')">通过</el-button>
-              </template>
-              <template v-else-if="order.status === 1 || order.status === 2">
-                <el-button size="small" type="primary" @click="openReturn(order)">登记归还</el-button>
-                <el-button size="small" @click="openAction(order, 'due')">改应还</el-button>
-                <el-button v-if="order.due_date" size="small" @click="copyRemind(order)">复制催还文案</el-button>
-              </template>
-              <template v-else-if="order.status === 4">
-                <el-button size="small" :loading="restoringId === order.id"
+              <div v-if="order.status === 0" class="m-actions">
+                <el-button type="primary" class="m-primary" @click="openAction(order, 'approve')">通过</el-button>
+                <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                  <el-button class="more-btn" circle text :loading="quickApproving === order.id || cancellingId === order.id"
+                    aria-label="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="quick-approve" :disabled="quickApproving !== null">快速通过（7 天）</el-dropdown-item>
+                      <el-dropdown-item command="detail">订单详情</el-dropdown-item>
+                      <el-dropdown-item command="cancel" divided :disabled="cancellingId !== null">取消订单</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </div>
+              <div v-else-if="order.status === 1 || order.status === 2" class="m-actions">
+                <el-button type="primary" class="m-primary" @click="openReturn(order)">登记归还</el-button>
+                <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                  <el-button class="more-btn" circle text aria-label="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="due">修改应还时间</el-dropdown-item>
+                      <el-dropdown-item v-if="order.due_date" command="remind">复制催还文案</el-dropdown-item>
+                      <el-dropdown-item command="detail" divided>订单详情</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </div>
+              <div v-else-if="order.status === 4" class="m-actions">
+                <el-button class="m-primary" :loading="restoringId === order.id"
                   :disabled="restoringId !== null && restoringId !== order.id" @click="restoreOrder(order)">恢复为待审批</el-button>
-              </template>
-              <el-button size="small" link type="primary" @click="openDetail(order)">详情</el-button>
+                <el-button link type="primary" @click="openDetail(order)">详情</el-button>
+              </div>
+              <el-button v-else link type="primary" @click="openDetail(order)">详情</el-button>
             </template>
           </OrderCard>
         </div>
@@ -503,56 +546,87 @@ onMounted(() => {
   width: 220px;
 }
 
-/* 表格：浅底表头 + 中等对比分隔，保持 60px 左右行高 */
-.borrow-table {
-  --el-table-border-color: var(--app-divider);
-  --el-table-header-bg-color: var(--app-surface-muted);
-  --el-table-row-hover-bg-color: var(--app-surface-soft);
-  --el-table-bg-color: transparent;
-  --el-table-tr-bg-color: transparent;
+.filter-time {
+  display: contents;
 }
 
-.borrow-table :deep(th.el-table__cell) {
-  padding: 10px 0;
-  background: var(--app-surface-muted);
-  border-bottom: 1px solid var(--app-border);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--app-text-muted);
+.filter-toggle {
+  display: none;
 }
 
-.borrow-table :deep(th.el-table__cell:first-child .cell) {
-  padding-left: 14px;
+/* 桌面端：紧凑卡片行，保留圆角、留白与主色，不做表头与栅格线 */
+.order-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.25fr) minmax(220px, 1.6fr) minmax(200px, 1.35fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 11px 16px 11px 14px;
+  border: 1px solid var(--app-border);
+  border-left-width: 3px;
+  border-left-color: var(--app-border);
+  border-radius: 12px;
+  background: var(--app-surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.borrow-table :deep(td.el-table__cell) {
-  padding: 10px 0;
-  vertical-align: middle;
+.order-row + .order-row {
+  margin-top: 8px;
 }
 
-.borrow-table :deep(td.el-table__cell:first-child .cell) {
-  padding-left: 14px;
+.order-row:hover {
+  border-top-color: var(--app-border-strong);
+  border-right-color: var(--app-border-strong);
+  border-bottom-color: var(--app-border-strong);
+  box-shadow: var(--app-shadow-md);
 }
 
-.borrow-table :deep(td.el-table__cell:last-child .cell) {
-  padding-right: 14px;
+.order-row.is-pending {
+  border-left-color: var(--app-primary);
 }
 
-.who-cell,
-.items-cell,
-.due-cell {
+.order-row.is-overdue {
+  border-left-color: var(--app-danger);
+}
+
+.row-who {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  line-height: 1.4;
 }
 
-.who-line {
+.avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: hsl(var(--avatar-hue, 220) 45% 45% / 0.16);
+  color: hsl(var(--avatar-hue, 220) 45% 32%);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+:global(:root.dark) .avatar {
+  background: hsl(var(--avatar-hue, 220) 50% 62% / 0.2);
+  color: hsl(var(--avatar-hue, 220) 60% 78%);
+}
+
+.who-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.who-top {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -563,19 +637,33 @@ onMounted(() => {
 }
 
 .self-mark {
-  padding: 0 6px;
+  padding: 0 5px;
   border-radius: 4px;
   background: var(--app-primary-soft);
   color: var(--app-primary-muted);
   font-size: 11px;
   font-weight: 500;
-  line-height: 18px;
+  line-height: 17px;
   white-space: nowrap;
 }
 
 .who-sub {
   font-size: 12px;
   color: var(--app-text-muted);
+}
+
+.row-items,
+.row-state {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.row-state {
+  align-items: flex-start;
+  gap: 3px;
 }
 
 .items-text {
@@ -594,11 +682,11 @@ onMounted(() => {
   white-space: nowrap;
 }
 
-.status-cell {
+.state-top {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .status-text {
@@ -607,7 +695,6 @@ onMounted(() => {
   gap: 6px;
   font-size: 13px;
   font-weight: 500;
-  line-height: 1.4;
   white-space: nowrap;
 }
 
@@ -647,38 +734,17 @@ onMounted(() => {
   white-space: nowrap;
 }
 
-.status-sub {
+.state-sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
-  color: var(--app-text-muted);
-}
-
-.time-muted {
-  font-size: 13px;
   color: var(--app-text-muted);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
-.due-main {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--app-text);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.due-note {
-  font-size: 12px;
-  color: var(--app-text-faint);
-}
-
-.return-line {
-  font-size: 12px;
-  color: var(--app-text-muted);
-  white-space: nowrap;
-}
-
-.return-line.late {
+.state-sub.late {
   color: var(--app-danger-text);
 }
 
@@ -694,8 +760,130 @@ onMounted(() => {
   vertical-align: middle;
 }
 
+.more-btn {
+  color: var(--app-text-muted);
+}
+
+.more-btn .el-icon {
+  font-size: 16px;
+}
+
+.m-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.m-actions .m-primary {
+  flex: 1;
+}
+
+.m-actions .more-btn {
+  flex-shrink: 0;
+}
+
 @media (max-width: 768px) {
-  .filter-row :deep(.keyword-input),
+  .page-head {
+    margin-bottom: 14px;
+  }
+
+  .page-head p {
+    display: none;
+  }
+
+  .head-actions {
+    gap: 6px;
+  }
+
+  .head-actions .hide-sm-text {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .head-actions .hide-sm-text .btn-text {
+    display: none;
+  }
+
+  .filter-row {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .filter-row :deep(.keyword-filter) {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+
+  .filter-row :deep(.keyword-label) {
+    display: none;
+  }
+
+  .filter-row :deep(.keyword-input) {
+    width: 100%;
+  }
+
+  .filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 32px;
+    flex-shrink: 0;
+    padding: 0 10px;
+    border: 1px solid var(--app-border-strong);
+    border-radius: 8px;
+    background: var(--app-surface);
+    color: var(--app-text-secondary);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .filter-toggle.active {
+    border-color: var(--app-primary-border);
+    background: var(--app-primary-soft);
+    color: var(--app-primary);
+    font-weight: 500;
+  }
+
+  .filter-count {
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--app-primary-fill);
+    color: var(--app-on-primary);
+    font-size: 11px;
+    line-height: 16px;
+    text-align: center;
+  }
+
+  .filter-caret {
+    font-size: 12px;
+    transition: transform 0.15s ease;
+  }
+
+  .filter-caret.open {
+    transform: rotate(180deg);
+  }
+
+  .filter-time {
+    display: none;
+    flex: 1 1 100%;
+    width: 100%;
+    padding-top: 2px;
+  }
+
+  .filter-time.open {
+    display: block;
+  }
+
+  .filter-time :deep(.time-filter) {
+    margin-bottom: 0;
+  }
+
   .filter-row :deep(.time-picker) {
     width: 100%;
   }
