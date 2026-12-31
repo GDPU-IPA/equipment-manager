@@ -173,6 +173,7 @@
 | 审批借用 | PATCH | `/api/borrows/{id}/approve`| **管理员**审批通过，触发库存扣减与状态变更 |
 | 修改应还时间 | PATCH | `/api/borrows/{id}/due-date` | **管理员**修改借用中/部分归还订单的应还时间（支持设为未指定） |
 | 取消/驳回借用 | PATCH | `/api/borrows/{id}/cancel` | 用户撤回自己的待审批订单，或管理员取消待审批订单 |
+| 恢复已取消订单 | PATCH | `/api/borrows/{id}/restore` | **管理员**将已取消（状态 4）的订单恢复为待审批（状态 0），不改动明细与库存 |
 | 登记归还 | POST | `/api/borrows/{id}/return` | **管理员**登记归还（核心：支持部分归还） |
 | 归还流水查询 | GET | `/api/return-records` | **管理员**按归还时间分页查询归还流水（批量导出用） |
 | 作废归还记录 | POST | `/api/return-records/{id}/void`| **管理员**作废错误的归还流水（触发冲正机制） |
@@ -299,7 +300,7 @@
 - `1`: 借用中
 - `2`: 部分归还
 - `3`: 已结清 (终态)
-- `4`: 已取消 (终态)
+- `4`: 已取消（管理员可通过 `PATCH /api/borrows/{id}/restore` 恢复为待审批）
 
 **订单明细状态 (`borrow_order_item.status`)**
 - `1`: 未还完
@@ -374,6 +375,7 @@
 | `borrow_is_not_pending` | 订单不是待审批状态 |
 | `borrow_is_not_active` | 订单当前状态不能归还 |
 | `only_pending_borrows_can_be_cancelled` | 只有待审批的订单可以取消 |
+| `borrow_is_not_cancelled` | 只有已取消的订单可以恢复 |
 | `invalid_borrow_status` | 订单状态参数不合法 |
 | `invalid_borrow_scope` | 借用筛选条件不合法 |
 | `invalid_equipment_status` | 器材状态参数不合法 |

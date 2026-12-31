@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Tickets } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 import { disableInvalidDueDate, QUICK_DUES, type OrderSummary, type Scope } from '../order'
@@ -147,6 +147,31 @@ function cancelBorrow(order: OrderSummary) {
   })
 }
 
+const restoringId = ref<number | null>(null)
+async function restoreOrder(order: OrderSummary) {
+  if (restoringId.value !== null) return
+  try {
+    await ElMessageBox.confirm(`确定把订单 #${order.id}（${order.user_name}）恢复为待审批吗？`, '恢复订单', {
+      confirmButtonText: '恢复',
+      cancelButtonText: '取消',
+      type: 'info',
+    })
+  } catch {
+    return
+  }
+  restoringId.value = order.id
+  try {
+    await api.patch(`/borrows/${order.id}/restore`)
+    ElMessage.success('订单已恢复为待审批')
+    lockScope()
+    await loadOrders(true)
+  } catch (reason) {
+    ElMessage.error(errorMessage(reason))
+  } finally {
+    restoringId.value = null
+  }
+}
+
 const detailVisible = ref(false)
 const detailOrderId = ref<number | null>(null)
 function openDetail(order: OrderSummary) {
@@ -221,6 +246,10 @@ onMounted(() => loadOrders())
             <template v-else-if="order.status === 1 || order.status === 2">
               <el-button size="small" type="primary" @click="openReturn(order)">登记归还</el-button>
               <el-button size="small" @click="toggleDueEditor(order)">{{ dueEditorId === order.id ? '收起' : '改应还' }}</el-button>
+            </template>
+            <template v-else-if="order.status === 4">
+              <el-button size="small" :loading="restoringId === order.id"
+                :disabled="restoringId !== null && restoringId !== order.id" @click="restoreOrder(order)">恢复为待审批</el-button>
             </template>
             <el-button size="small" link type="primary" @click="openDetail(order)">详情</el-button>
           </template>
