@@ -94,6 +94,7 @@ const ERROR_TEXT: Record<string, string> = {
   borrow_is_not_pending: '订单不是待审批状态',
   borrow_is_not_active: '订单当前状态不能归还',
   only_pending_borrows_can_be_cancelled: '只有待审批的订单可以取消',
+  borrow_is_not_cancelled: '只有已取消的订单可以恢复',
   invalid_borrow_status: '订单状态参数不合法',
   invalid_borrow_scope: '借用筛选条件不合法',
   invalid_equipment_status: '器材状态参数不合法',

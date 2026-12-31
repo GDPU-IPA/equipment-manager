@@ -545,6 +545,36 @@ router.patch('/:id/cancel', async (req: Request, res: Response) => {
   res.json({ code: 200, msg: 'success', data: { id, status: 4 } });
 });
 
+// PATCH /api/borrows/:id/restore
+router.patch('/:id/restore', requireAdmin, async (req: Request, res: Response) => {
+  const id = parseId(req.params.id);
+  if (id === null) {
+    res.status(400).json({ code: 400, msg: 'invalid_id', data: null });
+    return;
+  }
+  try {
+    const restored = await prisma.$transaction(async (tx) => {
+      await lockBorrowOrder(tx, id);
+      const order = await tx.borrowOrder.findUnique({ where: { id }, select: { status: true } });
+      if (!order) throw new BorrowOperationError(404, 'borrow_not_found');
+      if (order.status !== 4) throw new BorrowOperationError(409, 'borrow_is_not_cancelled');
+      const changed = await tx.borrowOrder.updateMany({
+        where: { id, status: 4 },
+        data: { status: 0 },
+      });
+      if (changed.count === 0) throw new BorrowOperationError(409, 'borrow_is_not_cancelled');
+      return tx.borrowOrder.findUniqueOrThrow({
+        where: { id },
+        include: { order_items: { include: { item: { select: { id: true, name: true } } } } },
+      });
+    });
+    res.json({ code: 200, msg: 'success', data: restored });
+  } catch (error) {
+    if (sendBorrowError(res, error)) return;
+    throw error;
+  }
+});
+
 // POST /api/borrows/:id/return
 router.post('/:id/return', requireAdmin, async (req: Request, res: Response) => {
   const id = parseId(req.params.id);
