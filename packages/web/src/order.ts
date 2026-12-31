@@ -5,6 +5,7 @@ export interface OrderSummary {
   submit_at: string
   confirm_at: string | null
   due_date: string | null
+  last_return_at: string | null
   remark: string | null
   username: string
   user_name: string
@@ -119,6 +120,34 @@ export function overdueText(dueDate: string | null) {
   if (!dueDate) return '已逾期'
   const days = Math.floor((Date.now() - new Date(dueDate).getTime()) / 86_400_000)
   return days >= 1 ? `已逾期 ${days} 天` : '已逾期'
+}
+
+export function isLateReturn(dueDate: string | null, returnedAt: string | null) {
+  if (!dueDate || !returnedAt) return false
+  const due = new Date(dueDate).getTime()
+  const returned = new Date(returnedAt).getTime()
+  if (Number.isNaN(due) || Number.isNaN(returned)) return false
+  return returned - due > 60_000
+}
+
+// 已还清订单的归还时机文案：提前 / 按时 / 逾期归还
+export function returnTimingText(dueDate: string | null, returnedAt: string | null) {
+  if (!dueDate || !returnedAt) return ''
+  const due = new Date(dueDate).getTime()
+  const returned = new Date(returnedAt).getTime()
+  if (Number.isNaN(due) || Number.isNaN(returned)) return ''
+  const diff = due - returned
+  if (diff >= 0) {
+    if (diff < 3_600_000) return '按时归还'
+    const hours = Math.round(diff / 3_600_000)
+    if (hours >= 20) return `提前 ${Math.max(1, Math.round(diff / 86_400_000))} 天归还`
+    return `提前 ${Math.max(1, hours)} 小时归还`
+  }
+  const late = -diff
+  if (late < 60_000) return '按时归还'
+  if (late < 3_600_000) return '逾期归还'
+  if (late < 86_400_000) return `逾期 ${Math.max(1, Math.ceil(late / 3_600_000))} 小时归还`
+  return `逾期 ${Math.floor(late / 86_400_000)} 天归还`
 }
 
 export function orderStatusText(value: number) {

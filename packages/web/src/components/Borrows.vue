@@ -14,11 +14,12 @@ import OrderCard from './OrderCard.vue'
 import OrderDetailDrawer from './OrderDetailDrawer.vue'
 import OrderTabs from './OrderTabs.vue'
 import ReturnDrawer from './ReturnDrawer.vue'
+import TablePagination from './TablePagination.vue'
 
 const router = useRouter()
 const {
   scope, scopeChosen, dateRange, keyword, counts, orders, page, pageSize, total, loading, error, cancellingId,
-  loadOrders, selectScope, lockScope, handleSizeChange, cancelOrder,
+  loadOrders, selectScope, lockScope, cancelOrder,
 } = useOrderList({
   isBusy: () => Boolean(approveId.value || dueEditorId.value || returnVisible.value || detailVisible.value
     || exportVisible.value || approving.value || savingDue.value
@@ -396,11 +397,7 @@ onMounted(() => loadOrders())
         </OrderCard>
       </div>
 
-      <div class="table-footer">
-        <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total"
-          :page-sizes="[10, 20, 50]" layout="total, sizes, prev, pager, next" background size="small"
-          @current-change="() => loadOrders()" @size-change="handleSizeChange" />
-      </div>
+      <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="total" @change="loadOrders()" />
     </el-card>
 
     <OrderDetailDrawer v-model="detailVisible" :order-id="detailOrderId" can-manage

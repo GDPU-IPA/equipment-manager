@@ -8,6 +8,7 @@ import { formatShort, type OrderSummary } from '../order'
 import { isStrongPassword, passwordRule } from '../password'
 import { applyCurrentUser, currentUser, updateSessionToken } from '../session'
 import { displayNameOf, initialOf, isValidEmail, isValidPhone, profileField, profileRecord } from '../profile'
+import TablePagination from './TablePagination.vue'
 
 interface UserRecord {
   id: number
@@ -122,12 +123,6 @@ function selectRole(next: RoleTab) {
 function selectStatus(value: number | undefined) {
   if (statusFilter.value === value) return
   statusFilter.value = value
-  page.value = 1
-  clearKeywordTimer()
-  loadUsers()
-}
-
-function handleSizeChange() {
   page.value = 1
   clearKeywordTimer()
   loadUsers()
@@ -431,11 +426,7 @@ onUnmounted(() => clearKeywordTimer())
           </div>
         </div>
 
-        <div class="table-footer">
-          <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total"
-            :page-sizes="[10, 20, 50]" layout="total, sizes, prev, pager, next" background size="small"
-            @current-change="() => loadUsers()" @size-change="handleSizeChange" />
-        </div>
+        <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="total" @change="loadUsers()" />
       </template>
     </el-card>
 

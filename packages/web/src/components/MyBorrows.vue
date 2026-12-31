@@ -13,6 +13,7 @@ import KeywordFilter from './KeywordFilter.vue'
 import OrderCard from './OrderCard.vue'
 import OrderDetailDrawer from './OrderDetailDrawer.vue'
 import OrderTabs from './OrderTabs.vue'
+import TablePagination from './TablePagination.vue'
 
 interface EquipmentDetail {
   id: number
@@ -24,7 +25,7 @@ interface EquipmentDetail {
 const router = useRouter()
 const {
   scope, dateRange, keyword, counts, orders, page, pageSize, total, loading, error, cancellingId,
-  loadOrders, selectScope, handleSizeChange, cancelOrder,
+  loadOrders, selectScope, cancelOrder,
 } = useOrderList({ mine: true, isBusy: () => detailVisible.value })
 
 const EMPTY_TEXT: Record<Scope, string> = {
@@ -145,11 +146,7 @@ onMounted(() => loadOrders())
         </OrderCard>
       </div>
 
-      <div class="table-footer">
-        <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total"
-          :page-sizes="[10, 20, 50]" layout="total, sizes, prev, pager, next" background size="small"
-          @current-change="() => loadOrders()" @size-change="handleSizeChange" />
-      </div>
+      <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="total" @change="loadOrders()" />
     </el-card>
 
     <OrderDetailDrawer v-model="detailVisible" :order-id="detailOrderId" />

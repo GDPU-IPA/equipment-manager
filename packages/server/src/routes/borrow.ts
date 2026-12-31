@@ -307,6 +307,12 @@ router.get('/orders', async (req: Request, res: Response) => {
           },
           orderBy: { id: 'asc' },
         },
+        return_records: {
+          where: { is_void: 0 },
+          select: { return_at: true },
+          orderBy: { return_at: 'desc' },
+          take: 1,
+        },
       },
     }),
   ]);
@@ -319,6 +325,7 @@ router.get('/orders', async (req: Request, res: Response) => {
       submit_at: order.submit_at,
       confirm_at: order.confirm_at,
       due_date: order.due_date,
+      last_return_at: order.return_records[0]?.return_at ?? null,
       remark: order.remark,
       username: order.user.username,
       user_name: profileName(order.user.profile) || order.user.username,

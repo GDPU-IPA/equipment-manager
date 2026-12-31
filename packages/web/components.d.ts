@@ -56,6 +56,7 @@ declare module 'vue' {
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SideNav: typeof import('./src/components/SideNav.vue')['default']
+    TablePagination: typeof import('./src/components/TablePagination.vue')['default']
     ThemeToggle: typeof import('./src/components/ThemeToggle.vue')['default']
     Users: typeof import('./src/components/Users.vue')['default']
   }

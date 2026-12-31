@@ -409,7 +409,7 @@ onMounted(() => {
           </div>
 
           <div class="table-footer">
-            <el-pagination v-model:current-page="page" :page-size="PAGE_SIZE" :total="total"
+            <el-pagination v-model:current-page="page" :page-size="PAGE_SIZE" :total="total" hide-on-single-page
               layout="total, prev, pager, next" background size="small"
               @current-change="() => loadItems()" />
           </div>

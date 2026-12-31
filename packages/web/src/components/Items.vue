@@ -6,6 +6,7 @@ import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { dateStamp, downloadCsv, parseCsv } from '../csv'
 import { flattenCategoryTree } from '../categories'
 import { formatShort, type OrderSummary } from '../order'
+import TablePagination from './TablePagination.vue'
 
 interface Category { id: number; parent_id: number; name: string; sort_order: number; status: number }
 interface Item { id: number; name: string; category_id: number; description: string | null; total_stock: number; available_stock: number; status: number; category?: Category }
@@ -54,6 +55,7 @@ const editingId = ref<number>()
 const editingCategoryId = ref<number>()
 const saving = ref(false)
 const formError = ref('')
+const copiedFromName = ref('')
 const borrowedStock = ref(0)
 const form = ref<ItemForm>({ name: '', description: '', total_stock: 0 })
 const nameInputRef = ref<{ focus: () => void }>()
@@ -206,19 +208,8 @@ function setState(next: StockState) {
   loadItems()
 }
 
-function handleSizeChange() {
-  page.value = 1
-  loadItems()
-  loadSummary()
-}
-
 function handleSelectionChange(rows: Item[]) {
   selectedRows.value = rows
-}
-
-function handleRowClick(row: Item, column?: { type?: string }) {
-  if (column?.type === 'selection') return
-  openEdit(row)
 }
 
 async function batchSetStatus(status: 0 | 1) {
@@ -319,6 +310,7 @@ async function toggleStatus(row: Item): Promise<boolean> {
 
 function resetForm(keepCategory: boolean) {
   formError.value = ''
+  copiedFromName.value = ''
   form.value = { name: '', description: '', total_stock: 0, category_id: keepCategory ? form.value.category_id : undefined }
 }
 
@@ -395,6 +387,7 @@ function openCreate() {
 function openEdit(item: Item) {
   borrowedStock.value = item.total_stock - item.available_stock
   formError.value = ''
+  copiedFromName.value = ''
   editingId.value = item.id
   editingCategoryId.value = item.category_id
   form.value = { name: item.name, category_id: item.category_id, description: item.description || '', total_stock: item.total_stock }
@@ -407,6 +400,7 @@ function openDuplicate(item: Item) {
   editingId.value = undefined
   editingCategoryId.value = undefined
   formError.value = ''
+  copiedFromName.value = item.name
   form.value = {
     name: '',
     category_id: item.category_id,
@@ -634,7 +628,7 @@ onMounted(() => {
     <div class="page-head">
       <div>
         <h1>器材管理</h1>
-        <p>点击任意一行编辑，或用键盘聚焦「编辑」按钮；库存和启停可以直接在列表里调整</p>
+        <p>点击器材名称或「编辑」按钮修改；列表中的 −/＋ 调整总库存（可借数量同步增减），开关用于启用或停用</p>
       </div>
       <div class="head-actions">
         <el-button @click="openImport">
@@ -684,18 +678,19 @@ onMounted(() => {
       </div>
       <template v-else>
         <el-table ref="tableRef" v-loading="loading" :data="items" row-key="id" class="desktop-only inventory-table"
-          @row-click="handleRowClick" @selection-change="handleSelectionChange">
+          @selection-change="handleSelectionChange">
           <el-table-column type="selection" width="42" />
           <el-table-column label="器材" min-width="250">
             <template #default="{ row }">
-              <div class="item-name">{{ row.name }}</div>
+              <button type="button" class="item-name item-name-btn" :title="`编辑 ${row.name}`"
+                @click="openEdit(row)">{{ row.name }}</button>
               <div class="item-desc">{{ row.description || '暂无描述' }}</div>
             </template>
           </el-table-column>
           <el-table-column label="分类" width="110">
             <template #default="{ row }"><span class="category-text">{{ row.category?.name || '未分类' }}</span></template>
           </el-table-column>
-          <el-table-column label="可借 / 总数" width="200">
+          <el-table-column label="可借 / 总库存" width="200">
             <template #default="{ row }">
               <div class="stock-editor" @click.stop>
                 <button type="button" class="step-btn" :disabled="!!rowBusy[row.id] || row.available_stock === 0"
@@ -724,12 +719,12 @@ onMounted(() => {
               </span>
             </template>
           </el-table-column>
-          <el-table-column width="120" align="right">
+          <el-table-column width="140" align="right">
             <template #default="{ row }">
               <el-button link type="primary" size="small" :aria-label="`编辑 ${row.name}`"
                 @click.stop="openEdit(row)">编辑</el-button>
-              <el-button link size="small" :aria-label="`复制 ${row.name}`"
-                @click.stop="openDuplicate(row)">复制</el-button>
+              <el-button link size="small" :aria-label="`复制新增 ${row.name}`" title="带入分类、描述与总库存，名称需重新填写"
+                @click.stop="openDuplicate(row)">复制新增</el-button>
             </template>
           </el-table-column>
           <template #empty>
@@ -745,10 +740,11 @@ onMounted(() => {
             <el-icon :size="32"><Box /></el-icon>
             <p>{{ hasFilter ? '没有符合条件的器材' : '还没有器材，点右上角新增第一件吧' }}</p>
           </div>
-          <div v-for="item in items" :key="item.id" class="m-card" @click="openEdit(item)">
+          <div v-for="item in items" :key="item.id" class="m-card">
             <div class="m-card-top">
               <div class="m-card-title">
-                <strong>{{ item.name }}</strong>
+                <button type="button" class="m-card-name-btn" :title="`编辑 ${item.name}`"
+                  @click="openEdit(item)">{{ item.name }}</button>
                 <span>{{ item.description || '暂无描述' }}</span>
               </div>
               <span class="switch-wrap" @click.stop>
@@ -760,30 +756,26 @@ onMounted(() => {
               <span class="category-text">{{ item.category?.name || '未分类' }}</span>
               <div class="stock-editor" @click.stop>
                 <button type="button" class="step-btn" :disabled="!!rowBusy[item.id] || item.available_stock === 0"
-                  title="总库存减 1" aria-label="减少总库存" @click="adjustStock(item, -1)">−</button>
+                  title="总库存减 1，可借数量同步减少" aria-label="减少总库存" @click="adjustStock(item, -1)">−</button>
                 <div class="stock-numbers">
                   <span class="stock-label">可借</span>
                   <strong :class="{ zero: item.available_stock === 0 }">{{ item.available_stock }}</strong>
                   <span>/ {{ item.total_stock }}</span>
                 </div>
                 <button type="button" class="step-btn" :disabled="!!rowBusy[item.id]"
-                  title="总库存加 1" aria-label="增加总库存" @click.stop="adjustStock(item, 1)">+</button>
+                  title="总库存加 1，可借数量同步增加" aria-label="增加总库存" @click="adjustStock(item, 1)">+</button>
               </div>
             </div>
             <div class="m-card-actions">
               <el-button link type="primary" size="small" :aria-label="`编辑 ${item.name}`"
                 @click.stop="openEdit(item)">编辑</el-button>
-              <el-button link size="small" :aria-label="`复制 ${item.name}`"
-                @click.stop="openDuplicate(item)">复制</el-button>
+              <el-button link size="small" :aria-label="`复制新增 ${item.name}`" title="带入分类、描述与总库存，名称需重新填写"
+                @click.stop="openDuplicate(item)">复制新增</el-button>
             </div>
           </div>
         </div>
 
-        <div class="table-footer">
-          <el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total"
-            :page-sizes="[10, 20, 50]" layout="total, sizes, prev, pager, next" background size="small"
-            @current-change="() => loadItems()" @size-change="handleSizeChange" />
-        </div>
+        <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="total" @change="loadItems()" />
       </template>
     </el-card>
 
@@ -812,6 +804,7 @@ onMounted(() => {
         </template>
       </div>
       <el-alert v-if="formError" :title="formError" type="error" show-icon class="message" />
+      <p v-if="copiedFromName" class="copy-hint">已带入「{{ copiedFromName }}」的分类、描述和总库存，名称需重新填写。</p>
       <el-form label-position="top" :disabled="saving" @submit.prevent>
         <el-form-item label="器材名称" required>
           <el-input ref="nameInputRef" v-model="form.name" maxlength="100" placeholder="例如：USB 数据线 Type-C"
@@ -993,6 +986,34 @@ onMounted(() => {
   line-height: 1.45;
 }
 
+.item-name-btn {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.item-name-btn:hover,
+.item-name-btn:focus-visible {
+  color: var(--app-primary);
+  text-decoration: underline;
+}
+
+.copy-hint {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .item-desc {
   margin-top: 1px;
   font-size: 12px;
@@ -1098,7 +1119,6 @@ onMounted(() => {
   border: 1px solid var(--app-border);
   border-radius: 12px;
   background: var(--app-surface);
-  cursor: pointer;
 }
 
 .m-card-top {
@@ -1114,10 +1134,23 @@ onMounted(() => {
   flex-direction: column;
 }
 
-.m-card-title strong {
+.m-card-name-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
   font-size: 15px;
+  font-weight: 600;
   line-height: 1.4;
   color: var(--app-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.m-card-name-btn:hover,
+.m-card-name-btn:focus-visible {
+  color: var(--app-primary);
+  text-decoration: underline;
 }
 
 .m-card-title span {

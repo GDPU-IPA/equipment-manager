@@ -189,7 +189,7 @@
 | start / end | string | 否 | 按订单**提交时间**筛选的起止日期（`YYYY-MM-DD`，含当天早晚边界）；格式错误或 `start > end` 返回 400 `invalid_date_range` |
 | q | string | 否 | 关键字搜索（`trim` 后最长 50 字，超出按前 50 字截取）：纯数字时同时匹配订单号，并匹配借用人学号/工号、姓名与订单内器材名称（不区分大小写，`%`、`_`、`\` 按字面匹配）；与 `scope`、`start/end` 为「且」关系 |
 
-响应 `data`：`{ list, page, pageSize, total, scope, counts }`。不传 `scope` 时 `scope` 自动选择：有待审批取 `pending`，否则有借出中取 `borrowed`，否则 `all`；`counts` 为 `{ all, pending, borrowed, returned, cancelled, overdue }`，按当前用户可见范围、`start/end` 时间范围与关键字 `q` 统计（未设置应还时间的订单不计入 `overdue`）。`list` 中每笔订单的 `items` 包含器材明细及当前库存：`item_id`、`item_name`、`borrow_qty`、`returned_qty`、`available_stock`、`total_stock`、`item_status`（器材状态：1-启用，0-停用）。
+响应 `data`：`{ list, page, pageSize, total, scope, counts }`。不传 `scope` 时 `scope` 自动选择：有待审批取 `pending`，否则有借出中取 `borrowed`，否则 `all`；`counts` 为 `{ all, pending, borrowed, returned, cancelled, overdue }`，按当前用户可见范围、`start/end` 时间范围与关键字 `q` 统计（未设置应还时间的订单不计入 `overdue`）。`list` 中每笔订单包含：`id`、`user_id`、`status`、`submit_at`、`confirm_at`、`due_date`、`last_return_at`（最近一次有效归还时间，未归还过为 `null`，已作废的归还流水不计入）、`remark`、`username`、`user_name`，以及 `items` 器材明细及当前库存：`item_id`、`item_name`、`borrow_qty`、`returned_qty`、`available_stock`、`total_stock`、`item_status`（器材状态：1-启用，0-停用）。
 
 ### 1. 申请借用 (`POST /api/borrows`)
 | 字段 | 类型 | 必填 | 说明 | 示例 |
