@@ -141,6 +141,7 @@ pnpm db:push
 ```
 > 表结构以 `packages/server/prisma/schema.prisma` 为准。如果这次更新包含字段、表或索引变更，务必先执行 `pnpm db:push` 再重启新代码，避免旧库配新代码报缺列/缺表；同步前建议先备份数据库。
 > 服务端 CSP 默认放行了 Cloudflare Web Analytics 的脚本与上报域名（`static.cloudflareinsights.com`、`cloudflareinsights.com`）；如不使用 Cloudflare 统计可在 `packages/server/src/index.ts` 的 CSP 中去掉这两项。
+
 更新后访问 `/api/health`，返回 `{"status":"ok"}` 表示服务正常；如需确认新进程已生效，用管理员 token 访问 `/api/health/details` 查看 `startedAt` 是否变化。
 
 4. 数据库备份：建议每天用 `pg_dump` 备份一次并保留最近若干份，例如：
