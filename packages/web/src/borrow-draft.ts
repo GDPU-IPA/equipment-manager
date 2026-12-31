@@ -10,13 +10,14 @@ export interface BorrowDraft {
   remark: string
 }
 
+// 与借用页本地暂存的购物车草稿共用 key 与数据结构：{ cart: CartLine[], remark }
 export function borrowDraftKey(userId: number | string) {
-  return `borrow-draft:${userId}`
+  return `borrow-cart:${userId}`
 }
 
 export function saveBorrowDraft(userId: number | string, draft: BorrowDraft) {
   try {
-    sessionStorage.setItem(borrowDraftKey(userId), JSON.stringify(draft))
+    sessionStorage.setItem(borrowDraftKey(userId), JSON.stringify({ cart: draft.items, remark: draft.remark }))
   } catch {
     // sessionStorage 不可用时忽略，借用页会从空清单开始
   }
@@ -28,9 +29,9 @@ export function takeBorrowDraft(userId: number | string): BorrowDraft | null {
     const raw = sessionStorage.getItem(key)
     if (!raw) return null
     sessionStorage.removeItem(key)
-    const parsed = JSON.parse(raw) as Partial<BorrowDraft>
-    if (!parsed || !Array.isArray(parsed.items)) return null
-    const items = parsed.items
+    const parsed = JSON.parse(raw) as { cart?: unknown; remark?: unknown }
+    if (!parsed || !Array.isArray(parsed.cart)) return null
+    const items = parsed.cart
       .filter((line): line is BorrowDraftLine => {
         if (!line || typeof line !== 'object') return false
         const entry = line as Partial<BorrowDraftLine>
