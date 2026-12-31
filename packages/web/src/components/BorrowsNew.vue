@@ -247,9 +247,77 @@ function viewMyBorrows() {
   router.push('/my-borrows')
 }
 
+function draftKey() {
+  const userId = currentUser.value?.id
+  return userId ? `borrow-cart:${userId}` : ''
+}
+
+function persistDraft() {
+  const key = draftKey()
+  if (!key) return
+  try {
+    if (!cart.value.length && !remark.value.trim()) sessionStorage.removeItem(key)
+    else sessionStorage.setItem(key, JSON.stringify({ cart: cart.value, remark: remark.value }))
+  } catch {
+    // 存储不可用或超额时忽略，不影响本次借用
+  }
+}
+
+function restoreCartDraft() {
+  const key = draftKey()
+  if (!key) return
+  try {
+    const raw = sessionStorage.getItem(key)
+    if (!raw) return
+    const parsed = JSON.parse(raw) as { cart?: unknown; remark?: unknown }
+    if (!parsed || typeof parsed !== 'object') {
+      sessionStorage.removeItem(key)
+      return
+    }
+    const lines: CartLine[] = []
+    if (Array.isArray(parsed.cart)) {
+      for (const item of parsed.cart) {
+        if (!item || typeof item !== 'object') continue
+        const entry = item as Partial<CartLine>
+        if (!Number.isInteger(entry.item_id) || (entry.item_id as number) <= 0) continue
+        if (typeof entry.name !== 'string') continue
+        if (!Number.isInteger(entry.borrow_qty) || (entry.borrow_qty as number) <= 0) continue
+        lines.push({
+          item_id: entry.item_id as number,
+          name: entry.name,
+          available_stock: Number.isInteger(entry.available_stock) ? (entry.available_stock as number) : 1,
+          borrow_qty: entry.borrow_qty as number,
+        })
+      }
+    }
+    if (!lines.length && typeof parsed.remark !== 'string') {
+      sessionStorage.removeItem(key)
+      return
+    }
+    if (lines.length) {
+      cart.value = lines
+      void refreshCartAvailability()
+    }
+    if (typeof parsed.remark === 'string') remark.value = parsed.remark
+  } catch {
+    try { sessionStorage.removeItem(key) } catch { /* ignore */ }
+  }
+}
+
+let draftTimer: number | undefined
+watch([cart, remark], () => {
+  window.clearTimeout(draftTimer)
+  draftTimer = window.setTimeout(persistDraft, 300)
+}, { deep: true })
+onUnmounted(() => {
+  window.clearTimeout(draftTimer)
+  persistDraft()
+})
+
 onMounted(() => {
   loadCategories()
   loadItems()
+  restoreCartDraft()
 })
 </script>
 
