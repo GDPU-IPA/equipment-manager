@@ -165,7 +165,6 @@ function stateLineTitle(order: OrderSummary) {
 
 function handleCommand(order: OrderSummary, command: string) {
   if (command === 'quick-approve') void quickApprove(order)
-  else if (command === 'detail') openDetail(order)
   else if (command === 'cancel') cancelBorrow(order)
   else if (command === 'due') openAction(order, 'due')
   else if (command === 'remind') void copyRemind(order)
@@ -400,23 +399,24 @@ onMounted(() => {
             </div>
 
             <div class="row-actions">
+              <!-- 查看固定在最左槽位：轻量文字按钮，与业务动作按钮区分开 -->
+              <el-button class="detail-btn" :aria-label="`查看订单 ${order.id} 详情`" @click="openDetail(order)">详情</el-button>
               <template v-if="order.status === 0">
                 <el-button class="row-btn" :aria-label="`通过订单 ${order.id}`" @click="openAction(order, 'approve')">通过</el-button>
-                <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                <el-dropdown trigger="click" popper-class="action-more-menu" @command="(command: string | number | object) => handleCommand(order, String(command))">
                   <el-button class="more-btn" :loading="quickApproving === order.id || cancellingId === order.id"
                     :aria-label="`订单 ${order.id} 更多操作`" title="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
                       <el-dropdown-item command="quick-approve" :disabled="quickApproving !== null">快速通过（7 天）</el-dropdown-item>
-                      <el-dropdown-item command="detail">订单详情</el-dropdown-item>
-                      <el-dropdown-item command="cancel" divided :disabled="cancellingId !== null">取消订单</el-dropdown-item>
+                      <el-dropdown-item command="cancel" divided class="menu-danger" :disabled="cancellingId !== null">取消订单</el-dropdown-item>
                     </el-dropdown-menu>
                   </template>
                 </el-dropdown>
               </template>
               <template v-else-if="order.status === 1 || order.status === 2">
                 <el-button class="row-btn" :aria-label="`登记归还订单 ${order.id}`" @click="openReturn(order)">登记归还</el-button>
-                <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                <el-dropdown trigger="click" popper-class="action-more-menu" @command="(command: string | number | object) => handleCommand(order, String(command))">
                   <el-button class="more-btn" :aria-label="`订单 ${order.id} 更多操作`" title="更多操作">
                     <el-icon><MoreFilled /></el-icon>
                   </el-button>
@@ -424,7 +424,6 @@ onMounted(() => {
                     <el-dropdown-menu>
                       <el-dropdown-item command="due">修改应还时间</el-dropdown-item>
                       <el-dropdown-item v-if="order.due_date" command="remind">复制催还文案</el-dropdown-item>
-                      <el-dropdown-item command="detail" divided>订单详情</el-dropdown-item>
                     </el-dropdown-menu>
                   </template>
                 </el-dropdown>
@@ -433,20 +432,11 @@ onMounted(() => {
                 <el-button class="row-btn" :loading="restoringId === order.id"
                   :disabled="restoringId !== null && restoringId !== order.id"
                   :aria-label="`恢复订单 ${order.id} 为待审批`" @click="restoreOrder(order)">恢复</el-button>
-                <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
-                  <el-button class="more-btn" :aria-label="`订单 ${order.id} 更多操作`" title="更多操作">
-                    <el-icon><MoreFilled /></el-icon>
-                  </el-button>
-                  <template #dropdown>
-                    <el-dropdown-menu>
-                      <el-dropdown-item command="detail">订单详情</el-dropdown-item>
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
+                <span class="action-slot" aria-hidden="true"></span>
               </template>
               <template v-else>
-                <el-button class="row-btn" @click="openDetail(order)">详情</el-button>
-                <span class="more-slot" aria-hidden="true"></span>
+                <span class="action-slot" aria-hidden="true"></span>
+                <span class="action-slot" aria-hidden="true"></span>
               </template>
             </div>
           </article>
@@ -456,46 +446,39 @@ onMounted(() => {
           <OrderCard v-for="order in orders" :key="order.id" :order="order" show-user>
             <template #actions>
               <div v-if="order.status === 0" class="m-actions">
+                <el-button class="detail-btn" @click="openDetail(order)">详情</el-button>
                 <el-button class="row-btn m-primary" @click="openAction(order, 'approve')">通过</el-button>
-                <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                <el-dropdown trigger="click" popper-class="action-more-menu" @command="(command: string | number | object) => handleCommand(order, String(command))">
                   <el-button class="more-btn" :loading="quickApproving === order.id || cancellingId === order.id"
                     aria-label="更多操作" title="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
                       <el-dropdown-item command="quick-approve" :disabled="quickApproving !== null">快速通过（7 天）</el-dropdown-item>
-                      <el-dropdown-item command="detail">订单详情</el-dropdown-item>
-                      <el-dropdown-item command="cancel" divided :disabled="cancellingId !== null">取消订单</el-dropdown-item>
+                      <el-dropdown-item command="cancel" divided class="menu-danger" :disabled="cancellingId !== null">取消订单</el-dropdown-item>
                     </el-dropdown-menu>
                   </template>
                 </el-dropdown>
               </div>
               <div v-else-if="order.status === 1 || order.status === 2" class="m-actions">
+                <el-button class="detail-btn" @click="openDetail(order)">详情</el-button>
                 <el-button class="row-btn m-primary" @click="openReturn(order)">登记归还</el-button>
-                <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
+                <el-dropdown trigger="click" popper-class="action-more-menu" @command="(command: string | number | object) => handleCommand(order, String(command))">
                   <el-button class="more-btn" aria-label="更多操作" title="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
                   <template #dropdown>
                     <el-dropdown-menu>
                       <el-dropdown-item command="due">修改应还时间</el-dropdown-item>
                       <el-dropdown-item v-if="order.due_date" command="remind">复制催还文案</el-dropdown-item>
-                      <el-dropdown-item command="detail" divided>订单详情</el-dropdown-item>
                     </el-dropdown-menu>
                   </template>
                 </el-dropdown>
               </div>
               <div v-else-if="order.status === 4" class="m-actions">
+                <el-button class="detail-btn" @click="openDetail(order)">详情</el-button>
                 <el-button class="row-btn m-primary" :loading="restoringId === order.id"
                   :disabled="restoringId !== null && restoringId !== order.id" @click="restoreOrder(order)">恢复为待审批</el-button>
-                <el-dropdown trigger="click" @command="(command: string | number | object) => handleCommand(order, String(command))">
-                  <el-button class="more-btn" aria-label="更多操作" title="更多操作"><el-icon><MoreFilled /></el-icon></el-button>
-                  <template #dropdown>
-                    <el-dropdown-menu>
-                      <el-dropdown-item command="detail">订单详情</el-dropdown-item>
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
               </div>
               <div v-else class="m-actions">
-                <el-button class="row-btn m-primary" @click="openDetail(order)">详情</el-button>
+                <el-button class="detail-btn is-only" @click="openDetail(order)">详情</el-button>
               </div>
             </template>
           </OrderCard>
@@ -577,8 +560,8 @@ onMounted(() => {
 /* 桌面端：紧凑卡片行，保留圆角、留白与主色，不做表头与栅格线 */
 .order-row {
   display: grid;
-  /* 末列固定宽度，保证所有行的四列轨道完全一致、上下对齐 */
-  grid-template-columns: minmax(180px, 1.2fr) minmax(220px, 1.6fr) minmax(200px, 1.4fr) 140px;
+  /* 末列固定宽度（详情 44 + 主操作 92 + 更多 32 + 间距 16），保证所有行四列轨道一致 */
+  grid-template-columns: minmax(180px, 1.2fr) minmax(220px, 1.6fr) minmax(200px, 1.4fr) 184px;
   align-items: center;
   gap: 16px;
   padding: 11px 16px 11px 14px;
@@ -769,11 +752,12 @@ onMounted(() => {
   color: var(--app-danger-text);
 }
 
+/* 操作区固定三槽：查看（轻量文字）｜主操作（浅底按钮）｜更多（图标按钮） */
 .row-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: 44px 92px 32px;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
   white-space: nowrap;
 }
 
@@ -782,7 +766,32 @@ onMounted(() => {
   vertical-align: middle;
 }
 
-/* 右侧操作统一为一套浅底按钮：同高、同圆角、同配色；主操作固定 92px，更多固定 32×32 */
+/* 间距由 grid/flex 的 gap 控制，去掉 Element 相邻按钮自带的 margin-left */
+.row-actions .el-button + .el-button,
+.m-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+/* 查看类操作：无底文字按钮，比业务动作轻一层 */
+.detail-btn {
+  --el-button-bg-color: transparent;
+  --el-button-border-color: transparent;
+  --el-button-text-color: var(--app-text-secondary);
+  --el-button-hover-bg-color: var(--app-primary-soft);
+  --el-button-hover-border-color: transparent;
+  --el-button-hover-text-color: var(--app-primary);
+  --el-button-active-bg-color: var(--app-primary-soft);
+  --el-button-active-border-color: transparent;
+  --el-button-active-text-color: var(--app-primary);
+  width: 44px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* 业务动作：同一套浅底按钮；主操作固定 92px，更多固定 32×32 */
 .row-btn,
 .more-btn {
   --el-button-bg-color: var(--app-primary-soft);
@@ -815,11 +824,10 @@ onMounted(() => {
   font-size: 16px;
 }
 
-.more-slot {
+.action-slot {
   display: inline-block;
-  width: 32px;
+  width: 100%;
   height: 32px;
-  flex: 0 0 32px;
 }
 
 .m-actions {
@@ -834,6 +842,19 @@ onMounted(() => {
   width: auto;
   height: 36px;
   font-size: 14px;
+}
+
+.m-actions .detail-btn {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 48px;
+  height: 36px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+.m-actions .detail-btn.is-only {
+  flex: 1;
 }
 
 .m-actions .more-btn {
@@ -946,5 +967,12 @@ onMounted(() => {
   .filter-row :deep(.time-picker) {
     width: 100%;
   }
+}
+</style>
+
+<style>
+/* 下拉菜单 teleport 到 body，危险动作（取消订单）单独标红需用全局选择器 */
+.action-more-menu .el-dropdown-menu__item.menu-danger:not(.is-disabled) {
+  color: var(--app-danger-text);
 }
 </style>
