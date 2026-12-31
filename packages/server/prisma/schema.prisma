@@ -14,6 +14,7 @@ model User {
   password_hash String   @db.VarChar(255) 
   profile       Json?    @db.JsonB
   status        Int      @default(1) @db.SmallInt
+  token_version Int      @default(0)
   created_at    DateTime @default(now()) @db.Timestamp(6)
   updated_at    DateTime @default(now()) @updatedAt @db.Timestamp(6)
 
@@ -78,6 +79,9 @@ model BorrowOrder {
   order_items    BorrowOrderItem[]
   return_records ReturnRecord[]
 
+  @@index([user_id, submit_at(sort: Desc)], map: "idx_borrow_order_user_submit")
+  @@index([status, due_date], map: "idx_borrow_order_status_due")
+  @@index([submit_at], map: "idx_borrow_order_submit_at")
   @@map("borrow_order")
 }
 
@@ -94,6 +98,8 @@ model BorrowOrderItem {
   order BorrowOrder @relation(fields: [order_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_order_item_order_id")
   item  Item        @relation(fields: [item_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_order_item_item_id")
 
+  @@unique([order_id, item_id], map: "uk_borrow_order_item")
+  @@index([item_id], map: "idx_borrow_order_item_item_id")
   @@map("borrow_order_item")
 }
 
@@ -117,5 +123,17 @@ model ReturnRecord {
   admin     User        @relation("ReturnRecordAdmin", fields: [admin_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_return_record_admin_id")
   voided_by User?       @relation("ReturnRecordVoidBy", fields: [void_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_return_record_void_by")
 
+  @@index([order_id], map: "idx_return_record_order_id")
+  @@index([return_at], map: "idx_return_record_return_at")
+  @@index([item_id], map: "idx_return_record_item_id")
   @@map("return_record")
+}
+
+model RevokedToken {
+  jti        String   @id @db.VarChar(64)
+  expires_at DateTime @db.Timestamp(6)
+  created_at DateTime @default(now()) @db.Timestamp(6)
+
+  @@index([expires_at], map: "idx_revoked_token_expires_at")
+  @@map("revoked_token")
 }
