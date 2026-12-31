@@ -136,7 +136,8 @@ onMounted(() => loadOrders())
             <el-button v-if="order.status === 0" size="small" :loading="cancellingId === order.id"
               @click="withdrawOrder(order)">撤回申请</el-button>
             <el-button v-if="order.status === 3 || order.status === 4" size="small"
-              :loading="reborrowingId === order.id" @click="reborrow(order)">再借一单</el-button>
+              :loading="reborrowingId === order.id" :disabled="reborrowingId !== null && reborrowingId !== order.id"
+              @click="reborrow(order)">再借一单</el-button>
             <el-button size="small" link type="primary" @click="openDetail(order)">详情</el-button>
           </template>
         </OrderCard>
