@@ -132,6 +132,21 @@ function translateError(raw: string, status?: number) {
   return raw
 }
 
+function parseRetryAfter(headers: unknown): number | null {
+  if (!headers || typeof headers !== 'object') return null
+  const record = headers as { get?: (name: string) => unknown; [key: string]: unknown }
+  const raw = (typeof record.get === 'function' ? record.get('retry-after') : undefined)
+    ?? record['retry-after'] ?? record['Retry-After']
+  if (raw === undefined || raw === null || raw === '') return null
+  const seconds = Number(raw)
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null
+}
+
+function waitTimeText(seconds: number) {
+  if (seconds >= 60) return `${Math.ceil(seconds / 60)} 分钟`
+  return `${Math.max(1, Math.ceil(seconds))} 秒`
+}
+
 export function errorMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
     if (!error.response) {
@@ -141,7 +156,16 @@ export function errorMessage(error: unknown) {
       return '无法连接服务器，请检查网络后重试'
     }
     const raw = error.response.data?.msg || error.message
-    return translateError(raw, error.response.status)
+    const status = error.response.status
+    if (status === 429) {
+      const retryAfter = parseRetryAfter(error.response.headers)
+      if (retryAfter !== null) {
+        const wait = waitTimeText(retryAfter)
+        if (raw === 'too_many_login_attempts') return `登录尝试次数过多，请约 ${wait} 后再试`
+        return `操作过于频繁，请约 ${wait} 后再试`
+      }
+    }
+    return translateError(raw, status)
   }
   if (error instanceof Error) return translateError(error.message)
   return '请求失败'
