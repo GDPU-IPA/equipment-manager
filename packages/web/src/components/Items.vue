@@ -24,6 +24,9 @@ const summary = ref<EquipSummary>({ total: 0, available: 0, out: 0, disabled: 0 
 const loading = ref(false)
 const error = ref('')
 const rowBusy = ref<Record<number, boolean>>({})
+const selectedRows = ref<Item[]>([])
+const batchBusy = ref<'' | 'enable' | 'disable'>('')
+const tableRef = ref<{ clearSelection: () => void }>()
 
 const drawerVisible = ref(false)
 const editingId = ref<number>()
@@ -171,6 +174,56 @@ function handleSizeChange() {
   page.value = 1
   loadItems()
   loadSummary()
+}
+
+function handleSelectionChange(rows: Item[]) {
+  selectedRows.value = rows
+}
+
+function handleRowClick(row: Item, column?: { type?: string }) {
+  if (column?.type === 'selection') return
+  openEdit(row)
+}
+
+async function batchSetStatus(status: 0 | 1) {
+  if (batchBusy.value) return
+  const selected = selectedRows.value
+  if (!selected.length) return
+  const action = status === 1 ? '启用' : '停用'
+  try {
+    await ElMessageBox.confirm(
+      status === 0
+        ? `确定停用选中的 ${selected.length} 件器材吗？停用后用户将无法借用。`
+        : `确定启用选中的 ${selected.length} 件器材吗？`,
+      `批量${action}器材`,
+      { confirmButtonText: action, cancelButtonText: '取消', type: status === 0 ? 'warning' : 'info' },
+    )
+  } catch {
+    return
+  }
+  batchBusy.value = status === 1 ? 'enable' : 'disable'
+  let success = 0
+  const failures: string[] = []
+  for (const row of selected) {
+    if (row.status === status) continue
+    try {
+      await api.patch(`/equipments/${row.id}/status`, { status })
+      success += 1
+    } catch (reason) {
+      failures.push(`「${row.name}」：${errorMessage(reason)}`)
+    }
+  }
+  batchBusy.value = ''
+  tableRef.value?.clearSelection()
+  selectedRows.value = []
+  if (failures.length) {
+    ElMessage.warning(`成功 ${success} 件，失败 ${failures.length} 件：${failures.slice(0, 3).join('；')}${failures.length > 3 ? ' 等' : ''}`)
+  } else if (success > 0) {
+    ElMessage.success(`已${action} ${success} 件器材`)
+  } else {
+    ElMessage.info('所选器材均已处于该状态')
+  }
+  if (success > 0) await reloadSilently()
 }
 
 async function adjustStock(row: Item, delta: number) {
@@ -352,13 +405,23 @@ onMounted(() => {
         </div>
       </div>
 
+      <div class="batch-bar desktop-only">
+        <span class="batch-info">已选 {{ selectedRows.length }} 件</span>
+        <el-button size="small" :loading="batchBusy === 'enable'" :disabled="!selectedRows.length || !!batchBusy"
+          @click="batchSetStatus(1)">批量启用</el-button>
+        <el-button size="small" :loading="batchBusy === 'disable'" :disabled="!selectedRows.length || !!batchBusy"
+          @click="batchSetStatus(0)">批量停用</el-button>
+      </div>
+
       <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
 
       <div v-if="loading && !items.length" class="skeleton-wrap">
         <el-skeleton :rows="6" animated />
       </div>
       <template v-else>
-        <el-table v-loading="loading" :data="items" row-key="id" class="desktop-only inventory-table" @row-click="openEdit">
+        <el-table ref="tableRef" v-loading="loading" :data="items" row-key="id" class="desktop-only inventory-table"
+          @row-click="handleRowClick" @selection-change="handleSelectionChange">
+          <el-table-column type="selection" width="42" />
           <el-table-column label="器材" min-width="250">
             <template #default="{ row }">
               <div class="item-name">{{ row.name }}</div>
@@ -505,6 +568,20 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.batch-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+
+.batch-info {
+  font-size: 12px;
+  color: var(--app-muted);
+  margin-right: 2px;
 }
 
 .filter-panel {
