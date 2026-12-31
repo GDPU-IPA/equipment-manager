@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Tickets } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
-import { disableInvalidDueDate, QUICK_DUES, type OrderSummary, type Scope } from '../order'
+import { disableInvalidDueDate, dueAfterDays, QUICK_DUES, type OrderSummary, type Scope } from '../order'
 import { useDuePicker } from '../due-picker'
 import { useOrderList } from '../order-list'
 import DateRangeFilter from './DateRangeFilter.vue'
@@ -32,6 +32,7 @@ const EMPTY_TEXT: Record<Scope, string> = {
 // 审批通过（行内展开）
 const approveId = ref<number | null>(null)
 const approving = ref(false)
+const quickApproving = ref<number | null>(null)
 const {
   value: approveDue,
   quick: quickDueDays,
@@ -93,6 +94,33 @@ function stockHint(line: OrderSummary['items'][number]) {
 function closeApprove() {
   if (approving.value) return
   approveId.value = null
+}
+
+async function quickApprove(order: OrderSummary) {
+  if (approving.value || quickApproving.value !== null) return
+  const dueText = dueAfterDays(7)
+  const dueIso = new Date(dueText.replace(' ', 'T')).toISOString()
+  try {
+    await ElMessageBox.confirm(
+      `确定通过 ${order.user_name}（${order.username}）的借用申请吗？器材：${order.items.map(line => `${line.item_name} ×${line.borrow_qty}`).join('、')}；应还时间：${dueText.slice(0, 16)}`,
+      '快速通过',
+      { confirmButtonText: '通过', cancelButtonText: '取消', type: 'info' },
+    )
+  } catch {
+    return
+  }
+  quickApproving.value = order.id
+  try {
+    await api.patch(`/borrows/${order.id}/approve`, { due_date: dueIso })
+    ElMessage.success('审批通过，库存已扣减')
+    if (approveId.value === order.id) approveId.value = null
+    lockScope()
+    await loadOrders(true)
+  } catch (reason) {
+    ElMessage.error(errorMessage(reason))
+  } finally {
+    quickApproving.value = null
+  }
 }
 
 async function confirmApprove(order: OrderSummary) {
@@ -216,6 +244,9 @@ onMounted(() => loadOrders())
           <template #actions>
             <template v-if="order.status === 0">
               <el-button size="small" :loading="cancellingId === order.id" @click="cancelBorrow(order)">取消订单</el-button>
+              <el-button size="small" type="success" plain :loading="quickApproving === order.id"
+                :disabled="approving || (quickApproving !== null && quickApproving !== order.id)"
+                @click="quickApprove(order)">快速通过（7 天）</el-button>
               <el-button size="small" type="primary" @click="toggleApprove(order)">{{ approveId === order.id ? '收起' : '通过' }}</el-button>
             </template>
             <template v-else-if="order.status === 1 || order.status === 2">
