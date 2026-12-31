@@ -1,6 +1,10 @@
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
 export const INT4_MAX = 2147483647;
+
+export function clientIp(req: Request): string {
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
 
 export function parseId(raw: unknown): number | null {
   const id = Number(raw);

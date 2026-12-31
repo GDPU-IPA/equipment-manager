@@ -1,13 +1,14 @@
 import { Router } from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import type { Prisma as PrismaTypes } from '../db.js';
 import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
-import { hashPassword, isStrongPassword, passwordRule, verifyPassword } from '../auth/password.js';
+import { hashPassword, isStrongPassword, verifyPassword } from '../auth/password.js';
 import { signToken } from '../auth/token.js';
-import { INT4_MAX, parseId, parsePagination } from './http.js';
+import { WindowLimiter } from '../rate-limit.js';
+import { clientIp, parseId, parsePagination } from './http.js';
 
 const router: Router = Router();
 
@@ -22,6 +23,20 @@ const userSelect = {
 } satisfies PrismaTypes.UserSelect;
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const phonePattern = /^(?:(?:\+?86)?1[3-9]\d{9}|0\d{2,3}-?\d{7,8})$/;
+const usernamePattern = /^[0-9A-Za-z]{4,50}$/;
+
+const registerLimiter = new WindowLimiter(10, 60 * 60 * 1000);
+
+export function registerRateLimit(req: Request, res: Response, next: NextFunction): void {
+  const result = registerLimiter.consume(clientIp(req));
+  if (!result.allowed) {
+    res.setHeader('Retry-After', String(result.retryAfterSeconds));
+    res.status(429).json({ code: 429, msg: 'too_many_requests', data: null });
+    return;
+  }
+  next();
+}
 
 function isProfile(value: unknown): value is Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -40,19 +55,22 @@ function validateProfile(profile: unknown): string | null {
   if (typeof profile.email === 'string' && profile.email.trim() && !emailPattern.test(profile.email.trim())) {
     return 'invalid_email';
   }
+  if (typeof profile.phone === 'string' && profile.phone.trim() && !phonePattern.test(profile.phone.trim())) {
+    return 'invalid_phone';
+  }
   return null;
 }
 
 export async function registerUser(req: Request, res: Response) {
   const { username, password, profile } = req.body ?? {};
-  const normalizedUsername = typeof username === 'string' ? username.trim() : '';
+  const normalizedUsername = typeof username === 'string' ? username.trim().toLowerCase() : '';
 
-  if (!normalizedUsername || normalizedUsername.length > 50) {
-    res.status(400).json({ code: 400, msg: 'username_is_required_or_too_long', data: null });
+  if (!usernamePattern.test(normalizedUsername)) {
+    res.status(400).json({ code: 400, msg: 'invalid_username', data: null });
     return;
   }
   if (!isStrongPassword(password)) {
-    res.status(400).json({ code: 400, msg: passwordRule, data: null });
+    res.status(400).json({ code: 400, msg: 'password_rule', data: null });
     return;
   }
   const profileError = validateProfile(profile);
@@ -60,9 +78,16 @@ export async function registerUser(req: Request, res: Response) {
     res.status(400).json({ code: 400, msg: profileError, data: null });
     return;
   }
-  const profileFields = profile as Record<string, string>;
 
   try {
+    const existing = await prisma.user.findFirst({
+      where: { username: { equals: normalizedUsername, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (existing) {
+      res.status(409).json({ code: 409, msg: 'username_already_exists', data: null });
+      return;
+    }
     const user = await prisma.user.create({
       data: {
         username: normalizedUsername,
@@ -88,14 +113,10 @@ router.get('/me', (req: Request, res: Response) => {
 
 router.patch('/me', async (req: Request, res: Response) => {
   const userId = Number((req as AuthenticatedRequest).user.sub);
-  const { username, name, email, phone } = req.body ?? {};
-  const normalizedUsername = typeof username === 'string' ? username.trim() : '';
+  // 学号/工号为身份标识，PATCH /me 不接受修改 username（传入也会被忽略）。
+  const { name, email, phone } = req.body ?? {};
   const normalizedName = typeof name === 'string' ? name.trim() : '';
 
-  if (!normalizedUsername || normalizedUsername.length > 50) {
-    res.status(400).json({ code: 400, msg: 'username_is_required_or_too_long', data: null });
-    return;
-  }
   if (!normalizedName || normalizedName.length > 50) {
     res.status(400).json({ code: 400, msg: 'name_is_required_or_too_long', data: null });
     return;
@@ -109,6 +130,10 @@ router.patch('/me', async (req: Request, res: Response) => {
     return;
   }
   if (phone != null && (typeof phone !== 'string' || phone.length > 30)) {
+    res.status(400).json({ code: 400, msg: 'invalid_phone', data: null });
+    return;
+  }
+  if (typeof phone === 'string' && phone.trim() && !phonePattern.test(phone.trim())) {
     res.status(400).json({ code: 400, msg: 'invalid_phone', data: null });
     return;
   }
@@ -131,35 +156,26 @@ router.patch('/me', async (req: Request, res: Response) => {
     ? phone.trim()
     : (typeof baseProfile.phone === 'string' ? baseProfile.phone : '');
 
-  try {
-    const user = await prisma.user.update({
-      where: { id: userId },
-      data: {
-        username: normalizedUsername,
-        profile: {
-          ...baseProfile,
-          name: normalizedName,
-          email: nextEmail,
-          phone: nextPhone,
-        } as Prisma.InputJsonValue,
-      },
-      select: userSelect,
-    });
-    res.json({ code: 200, msg: 'success', data: user });
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      res.status(409).json({ code: 409, msg: 'username_already_exists', data: null });
-      return;
-    }
-    throw error;
-  }
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      profile: {
+        ...baseProfile,
+        name: normalizedName,
+        email: nextEmail,
+        phone: nextPhone,
+      } as Prisma.InputJsonValue,
+    },
+    select: userSelect,
+  });
+  res.json({ code: 200, msg: 'success', data: user });
 });
 
 router.post('/me/password', async (req: Request, res: Response) => {
   const userId = Number((req as AuthenticatedRequest).user.sub);
   const { old_pwd: oldPassword, new_pwd: newPassword } = req.body ?? {};
   if (!isStrongPassword(newPassword)) {
-    res.status(400).json({ code: 400, msg: passwordRule, data: null });
+    res.status(400).json({ code: 400, msg: 'password_rule', data: null });
     return;
   }
 
@@ -172,16 +188,21 @@ router.post('/me/password', async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: 'old_password_is_incorrect', data: null });
     return;
   }
+  if (newPassword === oldPassword) {
+    res.status(400).json({ code: 400, msg: 'new_password_cannot_be_the_same_as_old', data: null });
+    return;
+  }
 
   const nextHash = await hashPassword(newPassword);
-  await prisma.user.update({
+  const updated = await prisma.user.update({
     where: { id: userId },
-    data: { password_hash: nextHash },
+    data: { password_hash: nextHash, token_version: { increment: 1 } },
+    select: { role: true, token_version: true },
   });
   res.json({
     code: 200,
     msg: 'success',
-    data: { token: signToken(userId, user.role, nextHash) },
+    data: { token: signToken(userId, updated.role, nextHash, updated.token_version) },
   });
 });
 
@@ -193,21 +214,28 @@ router.post('/:id/password', requireAdmin, async (req: Request, res: Response) =
     return;
   }
   if (!isStrongPassword(newPassword)) {
-    res.status(400).json({ code: 400, msg: passwordRule, data: null });
+    res.status(400).json({ code: 400, msg: 'password_rule', data: null });
     return;
   }
 
   const nextHash = await hashPassword(newPassword);
   const result = await prisma.user.updateMany({
     where: { id },
-    data: { password_hash: nextHash },
+    data: { password_hash: nextHash, token_version: { increment: 1 } },
   });
   if (result.count === 0) {
     res.status(404).json({ code: 404, msg: 'user_not_found', data: null });
     return;
   }
   const self = (req as AuthenticatedRequest).user;
-  const data = id === Number(self.sub) ? { token: signToken(id, self.role, nextHash) } : null;
+  let data: { token: string } | null = null;
+  if (id === Number(self.sub)) {
+    const updated = await prisma.user.findUnique({
+      where: { id },
+      select: { role: true, token_version: true },
+    });
+    if (updated) data = { token: signToken(id, updated.role, nextHash, updated.token_version) };
+  }
   res.json({ code: 200, msg: 'success', data });
 });
 
@@ -252,7 +280,13 @@ router.patch('/:id/status', requireAdmin, async (req: Request, res: Response) =>
     return;
   }
 
-  const result = await prisma.user.updateMany({ where: { id }, data: { status } });
+  const result = await prisma.user.updateMany({
+    where: { id },
+    data: {
+      status,
+      ...(status === 0 ? { token_version: { increment: 1 } } : {}),
+    },
+  });
   if (result.count === 0) {
     res.status(404).json({ code: 404, msg: 'user_not_found', data: null });
     return;

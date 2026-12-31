@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { prisma } from '../db.js';
 
 export interface SessionClaims {
   sub: string;
@@ -6,12 +7,14 @@ export interface SessionClaims {
   exp: number;
   jti?: string;
   pwd: string;
+  ver?: number;
 }
 
 export function fingerprintPassword(passwordHash: string): string {
   return createHash('sha256').update(passwordHash).digest('base64url').slice(0, 22);
 }
 
+// 进程内缓存，实际吊销状态以 revoked_token 表为准。
 const revokedTokens = new Map<string, number>();
 
 export function assertTokenSecret(): string {
@@ -26,7 +29,7 @@ function revocationKey(claims: SessionClaims, token: string): string {
   return claims.jti ?? createHash('sha256').update(token).digest('hex');
 }
 
-export function signToken(userId: number, role: string, passwordHash: string): string {
+export function signToken(userId: number, role: string, passwordHash: string, tokenVersion = 0): string {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const payload = Buffer.from(JSON.stringify({
     sub: String(userId),
@@ -34,20 +37,30 @@ export function signToken(userId: number, role: string, passwordHash: string): s
     exp: Math.floor(Date.now() / 1000) + 8 * 60 * 60,
     jti: randomUUID(),
     pwd: fingerprintPassword(passwordHash),
+    ver: tokenVersion,
   })).toString('base64url');
   const unsigned = `${header}.${payload}`;
   const signature = createHmac('sha256', assertTokenSecret()).update(unsigned).digest('base64url');
   return `${unsigned}.${signature}`;
 }
 
-export function revokeToken(claims: SessionClaims, token: string): void {
-  revokedTokens.set(revocationKey(claims, token), claims.exp);
+export async function revokeToken(claims: SessionClaims, token: string): Promise<void> {
+  const key = revocationKey(claims, token);
+  revokedTokens.set(key, claims.exp);
+  const expiresAt = new Date(claims.exp * 1000);
+  await prisma.revokedToken.upsert({
+    where: { jti: key },
+    create: { jti: key, expires_at: expiresAt },
+    update: { expires_at: expiresAt },
+  });
+  await prisma.revokedToken.deleteMany({ where: { expires_at: { lt: new Date() } } }).catch(() => {});
 }
 
-export function verifyToken(token: string): SessionClaims | null {
+export async function verifyToken(token: string): Promise<SessionClaims | null> {
   const parts = token.split('.');
   if (parts.length !== 3) return null;
 
+  let claims: SessionClaims;
   try {
     const [headerPart, payloadPart, signaturePart] = parts as [string, string, string];
     const header = JSON.parse(Buffer.from(headerPart, 'base64url').toString()) as { alg?: string };
@@ -57,17 +70,27 @@ export function verifyToken(token: string): SessionClaims | null {
     const actual = Buffer.from(signaturePart, 'base64url');
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
 
-    const claims = JSON.parse(Buffer.from(payloadPart, 'base64url').toString()) as Partial<SessionClaims>;
-    if (typeof claims.sub !== 'string' || !/^\d+$/.test(claims.sub)) return null;
-    if (typeof claims.role !== 'string' || typeof claims.exp !== 'number' || claims.exp <= Date.now() / 1000) return null;
-    if (claims.jti !== undefined && typeof claims.jti !== 'string') return null;
-    if (typeof claims.pwd !== 'string' || !claims.pwd) return null;
-    for (const [jti, expiresAt] of revokedTokens) {
-      if (expiresAt <= Date.now() / 1000) revokedTokens.delete(jti);
-    }
-    if (revokedTokens.has(revocationKey(claims as SessionClaims, token))) return null;
-    return claims as SessionClaims;
+    const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString()) as Partial<SessionClaims>;
+    if (typeof payload.sub !== 'string' || !/^\d+$/.test(payload.sub)) return null;
+    if (typeof payload.role !== 'string' || typeof payload.exp !== 'number' || payload.exp <= Date.now() / 1000) return null;
+    if (payload.jti !== undefined && typeof payload.jti !== 'string') return null;
+    if (typeof payload.pwd !== 'string' || !payload.pwd) return null;
+    if (payload.ver !== undefined && (typeof payload.ver !== 'number' || !Number.isInteger(payload.ver))) return null;
+    claims = payload as SessionClaims;
   } catch {
     return null;
   }
+
+  const nowSeconds = Date.now() / 1000;
+  for (const [jti, expiresAt] of revokedTokens) {
+    if (expiresAt <= nowSeconds) revokedTokens.delete(jti);
+  }
+  const key = revocationKey(claims, token);
+  if (revokedTokens.has(key)) return null;
+  const persisted = await prisma.revokedToken.findUnique({ where: { jti: key }, select: { jti: true } });
+  if (persisted) {
+    revokedTokens.set(key, claims.exp);
+    return null;
+  }
+  return claims;
 }

@@ -15,13 +15,12 @@ export interface AuthUser {
 export type AuthenticatedRequest = Request & { user: SessionClaims; authUser: AuthUser; authToken: string };
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
-  const authorization = req.header('authorization') ?? '';
-  const match = /^Bearer\s+(.+)$/i.exec(authorization);
-  const token = match?.[1];
-  const claims = token ? verifyToken(token) : null;
+  const authHeader = /^Bearer\s+(.+)$/i.exec(req.header('authorization') ?? '');
+  const token = authHeader?.[1];
+  const claims = token ? await verifyToken(token) : null;
 
   if (!token || !claims) {
-    res.status(401).json({ code: 401, msg: '请先登录或重新登录', data: null });
+    res.status(401).json({ code: 401, msg: 'login_required', data: null });
     return;
   }
 
@@ -36,18 +35,20 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       created_at: true,
       updated_at: true,
       password_hash: true,
+      token_version: true,
     },
   });
   if (!user || user.status !== 1) {
     res.status(401).json({ code: 401, msg: 'user_not_active', data: null });
     return;
   }
-  if (claims.pwd !== fingerprintPassword(user.password_hash)) {
+  if (claims.pwd !== fingerprintPassword(user.password_hash)
+    || (claims.ver ?? 0) !== user.token_version) {
     res.status(401).json({ code: 401, msg: 'session_expired', data: null });
     return;
   }
 
-  const { password_hash: _passwordHash, ...authUser } = user;
+  const { password_hash: _passwordHash, token_version: _tokenVersion, ...authUser } = user;
   (req as AuthenticatedRequest).user = { ...claims, role: user.role };
   (req as AuthenticatedRequest).authUser = authUser;
   (req as AuthenticatedRequest).authToken = token;
