@@ -9,6 +9,7 @@ import { useDuePicker } from '../due-picker'
 import { useOrderList } from '../order-list'
 import DateRangeFilter from './DateRangeFilter.vue'
 import ExportDetailDialog from './ExportDetailDialog.vue'
+import KeywordFilter from './KeywordFilter.vue'
 import OrderCard from './OrderCard.vue'
 import OrderDetailDrawer from './OrderDetailDrawer.vue'
 import OrderTabs from './OrderTabs.vue'
@@ -16,7 +17,7 @@ import ReturnDrawer from './ReturnDrawer.vue'
 
 const router = useRouter()
 const {
-  scope, scopeChosen, dateRange, counts, orders, page, pageSize, total, loading, error, cancellingId,
+  scope, scopeChosen, dateRange, keyword, counts, orders, page, pageSize, total, loading, error, cancellingId,
   loadOrders, selectScope, lockScope, handleSizeChange, cancelOrder,
 } = useOrderList()
 
@@ -196,6 +197,7 @@ onMounted(() => loadOrders())
     <el-card shadow="never">
       <OrderTabs :scope="scope" :counts="counts" @select="changeScope" />
       <DateRangeFilter v-model="dateRange" />
+      <KeywordFilter v-model="keyword" />
 
       <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
 
@@ -203,7 +205,7 @@ onMounted(() => loadOrders())
         <el-skeleton :rows="5" animated />
       </div>
       <div v-else-if="!orders.length" class="empty-state">
-        <p>{{ EMPTY_TEXT[scope] }}</p>
+        <p>{{ keyword.trim() ? '没有符合条件的订单' : EMPTY_TEXT[scope] }}</p>
         <el-button v-if="scope === 'pending' && counts.borrowed > 0" size="small" @click="selectScope('borrowed')">
           查看借出中的 {{ counts.borrowed }} 条
         </el-button>

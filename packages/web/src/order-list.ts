@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errorMessage, type ApiResponse } from './api'
 import type { DateRangeValue } from './date-range'
@@ -10,6 +10,7 @@ export function useOrderList(options: { mine?: boolean } = {}) {
   const scope = ref<Scope>('all')
   const scopeChosen = ref(false)
   const dateRange = ref<DateRangeValue>(null)
+  const keyword = ref('')
   const counts = ref<OrderCounts>({ ...EMPTY_COUNTS })
   const orders = ref<OrderSummary[]>([])
   const page = ref(1)
@@ -29,6 +30,7 @@ export function useOrderList(options: { mine?: boolean } = {}) {
           page: page.value,
           pageSize: pageSize.value,
           scope: scopeChosen.value ? scope.value : undefined,
+          ...(keyword.value.trim() ? { q: keyword.value.trim() } : {}),
           ...(dateRange.value ? { start: dateRange.value[0], end: dateRange.value[1] } : {}),
           ...(options.mine ? { mine: '1' } : {}),
         },
@@ -72,6 +74,16 @@ export function useOrderList(options: { mine?: boolean } = {}) {
     void loadOrders()
   })
 
+  let keywordTimer: number | undefined
+  watch(keyword, () => {
+    window.clearTimeout(keywordTimer)
+    keywordTimer = window.setTimeout(() => {
+      page.value = 1
+      void loadOrders()
+    }, 300)
+  })
+  onUnmounted(() => window.clearTimeout(keywordTimer))
+
   function lockScope() {
     scopeChosen.value = true
   }
@@ -110,7 +122,7 @@ export function useOrderList(options: { mine?: boolean } = {}) {
   }
 
   return {
-    scope, scopeChosen, dateRange, counts, orders, page, pageSize, total, loading, error, cancellingId,
+    scope, scopeChosen, dateRange, keyword, counts, orders, page, pageSize, total, loading, error, cancellingId,
     loadOrders, selectScope, lockScope, handleSizeChange, cancelOrder,
   }
 }

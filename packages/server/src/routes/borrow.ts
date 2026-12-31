@@ -20,6 +20,8 @@ function currentUserId(req: Request): number {
   return Number((req as AuthenticatedRequest).user.sub);
 }
 
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
+
 function validateItemList(items: unknown): items is Array<{ item_id: number; borrow_qty: number }> {
   if (!Array.isArray(items) || items.length === 0) return false;
   const seen = new Set<number>();
@@ -192,7 +194,7 @@ router.post('/', async (req: Request, res: Response) => {
   res.status(201).json({ code: 201, msg: 'success', data: created });
 });
 
-// GET /api/borrows/orders?scope=pending&page=1&pageSize=10
+// GET /api/borrows/orders?scope=pending&page=1&pageSize=10&q=关键字
 const BORROW_SCOPE_STATUS: Record<string, number[] | null> = {
   pending: [0],
   borrowed: [1, 2],
@@ -213,6 +215,29 @@ router.get('/orders', async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: range.error, data: null });
     return;
   }
+  const query = (typeof req.query.q === 'string' ? req.query.q.trim() : '').slice(0, 50);
+  let searchWhere: PrismaTypes.BorrowOrderWhereInput = {};
+  if (query) {
+    const like = `%${escapeLike(query)}%`;
+    const matched = await prisma.$queryRaw<Array<{ id: number }>>`
+      SELECT o.id
+      FROM borrow_order o
+      JOIN sys_user u ON u.id = o.user_id
+      WHERE u.username ILIKE ${like}
+         OR COALESCE(u.profile->>'name', '') ILIKE ${like}
+         OR EXISTS (
+           SELECT 1 FROM borrow_order_item boi
+           JOIN item i ON i.id = boi.item_id
+           WHERE boi.order_id = o.id AND i.name ILIKE ${like}
+         )
+    `;
+    const ids = new Set<number>(matched.map((row) => Number(row.id)));
+    if (/^\d+$/.test(query)) {
+      const orderId = Number(query);
+      if (Number.isInteger(orderId) && orderId > 0 && orderId <= INT4_MAX) ids.add(orderId);
+    }
+    searchWhere = { id: { in: [...ids] } };
+  }
 
   const user = (req as AuthenticatedRequest).user;
   const mineOnly = req.query.mine === '1';
@@ -221,6 +246,7 @@ router.get('/orders', async (req: Request, res: Response) => {
     user.role === 'admin' && !mineOnly ? {} : { user_id: userId };
   const scopedWhere: PrismaTypes.BorrowOrderWhereInput = {
     ...userWhere,
+    ...searchWhere,
     ...(range.start || range.end
       ? {
           submit_at: {

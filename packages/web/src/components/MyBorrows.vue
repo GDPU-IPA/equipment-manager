@@ -5,13 +5,14 @@ import { Refresh, ShoppingCart, Tickets } from '@element-plus/icons-vue'
 import type { OrderSummary, Scope } from '../order'
 import { useOrderList } from '../order-list'
 import DateRangeFilter from './DateRangeFilter.vue'
+import KeywordFilter from './KeywordFilter.vue'
 import OrderCard from './OrderCard.vue'
 import OrderDetailDrawer from './OrderDetailDrawer.vue'
 import OrderTabs from './OrderTabs.vue'
 
 const router = useRouter()
 const {
-  scope, dateRange, counts, orders, page, pageSize, total, loading, error, cancellingId,
+  scope, dateRange, keyword, counts, orders, page, pageSize, total, loading, error, cancellingId,
   loadOrders, selectScope, handleSizeChange, cancelOrder,
 } = useOrderList({ mine: true })
 
@@ -65,6 +66,7 @@ onMounted(() => loadOrders())
     <el-card shadow="never">
       <OrderTabs :scope="scope" :counts="counts" @select="selectScope" />
       <DateRangeFilter v-model="dateRange" />
+      <KeywordFilter v-model="keyword" />
 
       <el-alert v-if="error" :title="error" type="error" show-icon class="message" />
 
@@ -73,8 +75,8 @@ onMounted(() => loadOrders())
       </div>
       <div v-else-if="!orders.length" class="empty-state">
         <el-icon :size="34"><Tickets /></el-icon>
-        <p>{{ EMPTY_TEXT[scope] }}</p>
-        <el-button v-if="scope === 'all'" type="primary" size="small" @click="router.push('/borrows/new')">去借用器材</el-button>
+        <p>{{ keyword.trim() ? '没有符合条件的订单' : EMPTY_TEXT[scope] }}</p>
+        <el-button v-if="!keyword.trim() && scope === 'all'" type="primary" size="small" @click="router.push('/borrows/new')">去借用器材</el-button>
         <el-button v-else-if="scope === 'pending' && counts.borrowed > 0" size="small" @click="selectScope('borrowed')">
           查看借出中的 {{ counts.borrowed }} 条
         </el-button>
