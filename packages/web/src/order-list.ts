@@ -82,11 +82,13 @@ export function useOrderList(options: { mine?: boolean; isBusy?: () => boolean }
   }
 
   const cancellingId = ref<number | null>(null)
+  const confirmingId = ref<number | null>(null)
   async function cancelOrder(
     order: OrderSummary,
     options: { title: string; message: string; confirmText: string; successText: string },
   ) {
-    if (cancellingId.value) return
+    if (cancellingId.value !== null || confirmingId.value !== null) return
+    confirmingId.value = order.id
     try {
       await ElMessageBox.confirm(options.message, options.title, {
         confirmButtonText: options.confirmText,
@@ -95,6 +97,8 @@ export function useOrderList(options: { mine?: boolean; isBusy?: () => boolean }
       })
     } catch {
       return
+    } finally {
+      confirmingId.value = null
     }
     cancellingId.value = order.id
     try {
@@ -114,7 +118,7 @@ export function useOrderList(options: { mine?: boolean; isBusy?: () => boolean }
   let autoRefreshTimer: number | undefined
   function autoRefreshTick() {
     if (document.visibilityState !== 'visible') return
-    if (loading.value || cancellingId.value !== null) return
+    if (loading.value || cancellingId.value !== null || confirmingId.value !== null) return
     if (options.isBusy?.()) return
     void loadOrders(true)
   }
