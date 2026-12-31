@@ -5,6 +5,7 @@ import { api, errorMessage, type ApiResponse } from '../api'
 import { sanitizeRedirect } from '../redirect'
 import { clearSession } from '../session'
 import { isStrongPassword, passwordRule } from '../password'
+import ThemeToggle from './ThemeToggle.vue'
 
 interface SessionData {
   token: string
@@ -88,6 +89,7 @@ async function login() {
 
 <template>
   <main class="login-page">
+    <ThemeToggle class="login-theme" />
     <div class="login-shell">
       <div class="login-brand">
         <img src="/ipa.png" alt="创新实践协会标志" class="login-logo" width="72" height="72" />
@@ -141,13 +143,20 @@ async function login() {
 
 <style scoped>
 .login-page {
+  position: relative;
   min-height: 100vh;
   display: grid;
   place-items: center;
   padding: 24px 16px;
   background:
-    radial-gradient(900px 420px at 50% -8%, #e7eefb 0%, rgba(231, 238, 251, 0) 62%),
-    #f4f6fa;
+    radial-gradient(900px 420px at 50% -8%, var(--app-login-glow) 0%, var(--app-login-glow-end) 62%),
+    var(--app-bg);
+}
+
+.login-theme {
+  position: absolute;
+  top: 18px;
+  right: 18px;
 }
 
 .login-shell {
@@ -182,7 +191,7 @@ async function login() {
 
 .login-brand-text strong {
   font-size: 19px;
-  color: #142b5d;
+  color: var(--app-primary);
   letter-spacing: 0.5px;
 }
 
@@ -196,7 +205,7 @@ async function login() {
   padding: 24px;
   border: 1px solid var(--app-border);
   border-radius: 16px;
-  background: #ffffff;
+  background: var(--app-surface);
   box-shadow: 0 10px 30px rgba(20, 43, 93, 0.08);
 }
 
@@ -208,7 +217,7 @@ async function login() {
   margin: 0;
   font-size: 20px;
   font-weight: 600;
-  color: #101828;
+  color: var(--app-text-strong);
 }
 
 .login-card-head p {
@@ -240,13 +249,13 @@ async function login() {
   display: flex;
   justify-content: center;
   margin: 12px 0 0;
-  color: #142b5d;
+  color: var(--app-primary);
 }
 
 .login-footer {
   margin: 18px 0 0;
   font-size: 12px;
-  color: #98a2b3;
+  color: var(--app-text-faint);
   text-align: center;
 }
 

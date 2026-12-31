@@ -68,24 +68,24 @@ function pick(key: string) {
 .time-chip {
   height: 26px;
   padding: 0 10px;
-  border: 1px solid #dfe5ee;
+  border: 1px solid var(--app-border-strong);
   border-radius: 999px;
-  background: #ffffff;
-  color: #475467;
+  background: var(--app-surface);
+  color: var(--app-text-tertiary);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 
 .time-chip:hover {
-  border-color: #b4c0d8;
-  color: #142b5d;
+  border-color: var(--app-primary-border);
+  color: var(--app-primary);
 }
 
 .time-chip.active {
-  border-color: #142b5d;
-  background: #142b5d;
-  color: #ffffff;
+  border-color: var(--app-primary-fill);
+  background: var(--app-primary-fill);
+  color: var(--app-on-primary);
 }
 
 .time-picker {

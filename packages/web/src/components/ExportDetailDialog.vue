@@ -172,7 +172,7 @@ async function exportData() {
   align-self: flex-start;
   padding: 3px;
   border-radius: 10px;
-  background: #f2f5fa;
+  background: var(--app-surface-muted);
 }
 
 .kind-tab {
@@ -181,15 +181,15 @@ async function exportData() {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #667085;
+  color: var(--app-text-muted);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
 }
 
 .kind-tab.active {
-  background: #ffffff;
-  color: #142b5d;
+  background: var(--app-surface);
+  color: var(--app-primary);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
 }

@@ -9,6 +9,7 @@ import { api, errorMessage } from './api'
 import { clearSession, currentUser } from './session'
 import { displayNameOf } from './profile'
 import SideNav from './components/SideNav.vue'
+import ThemeToggle from './components/ThemeToggle.vue'
 
 const router = useRouter()
 const drawerVisible = ref(false)
@@ -53,6 +54,7 @@ async function logout() {
             <strong>器材管理</strong>
             <span>{{ displayName }} · {{ roleText }}</span>
           </div>
+          <ThemeToggle class="header-theme" />
         </el-header>
         <el-main class="app-main">
           <el-alert v-if="logoutError" :title="logoutError" type="error" show-icon class="message" />
@@ -82,7 +84,7 @@ async function logout() {
   top: 0;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  background: var(--app-surface);
   border-right: 1px solid var(--app-border);
 }
 
@@ -103,7 +105,7 @@ async function logout() {
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: #ffffff;
+  background: var(--app-surface);
 }
 
 @media (max-width: 768px) {
@@ -117,7 +119,7 @@ async function logout() {
     gap: 12px;
     height: 56px;
     padding: 0 14px;
-    background: #ffffff;
+    background: var(--app-surface);
     border-bottom: 1px solid var(--app-border);
   }
 
@@ -126,8 +128,8 @@ async function logout() {
     height: 36px;
     border: 0;
     border-radius: 10px;
-    background: #f2f5fa;
-    color: #142b5d;
+    background: var(--app-surface-muted);
+    color: var(--app-primary);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -144,7 +146,11 @@ async function logout() {
 
   .mobile-brand strong {
     font-size: 16px;
-    color: #142b5d;
+    color: var(--app-primary);
+  }
+
+  .header-theme {
+    margin-left: auto;
   }
 
   .mobile-brand span {

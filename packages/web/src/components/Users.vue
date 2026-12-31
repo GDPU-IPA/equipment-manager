@@ -544,7 +544,7 @@ onUnmounted(() => clearKeywordTimer())
 }
 
 .empty-state .el-icon {
-  color: #c0c8d6;
+  color: var(--app-text-disabled);
 }
 
 .empty-state p {
@@ -561,7 +561,7 @@ onUnmounted(() => clearKeywordTimer())
   align-items: center;
   gap: 12px;
   padding: 14px 4px;
-  border-bottom: 1px solid #f0f3f8;
+  border-bottom: 1px solid var(--app-divider);
 }
 
 .user-row:last-child {
@@ -574,15 +574,15 @@ onUnmounted(() => clearKeywordTimer())
 }
 
 .user-row.off .user-main strong {
-  color: #98a2b3;
+  color: var(--app-text-faint);
 }
 
 .avatar {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: #eaf0fb;
-  color: #142b5d;
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -610,12 +610,12 @@ onUnmounted(() => clearKeywordTimer())
 .user-line strong {
   font-size: 15px;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--app-text);
 }
 
 .user-username {
   font-size: 13px;
-  color: #98a2b3;
+  color: var(--app-text-faint);
 }
 
 .user-sub {
@@ -650,7 +650,7 @@ onUnmounted(() => clearKeywordTimer())
   gap: 10px;
   padding: 12px;
   border-radius: 12px;
-  background: #f6f9fe;
+  background: var(--app-surface-tint);
 }
 
 .manage-meta {
@@ -662,7 +662,7 @@ onUnmounted(() => clearKeywordTimer())
 
 .manage-meta strong {
   font-size: 15px;
-  color: #1f2937;
+  color: var(--app-text);
 }
 
 .manage-meta span {
@@ -676,7 +676,7 @@ onUnmounted(() => clearKeywordTimer())
   margin: 16px 0;
   padding: 4px;
   border-radius: 10px;
-  background: #f4f6fa;
+  background: var(--app-surface-muted);
 }
 
 .seg-tab {
@@ -685,19 +685,19 @@ onUnmounted(() => clearKeywordTimer())
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #667085;
+  color: var(--app-text-muted);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
 }
 
 .seg-tab:hover {
-  color: #344054;
+  color: var(--app-text-secondary);
 }
 
 .seg-tab.active {
-  background: #ffffff;
-  color: #142b5d;
+  background: var(--app-surface);
+  color: var(--app-primary);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
 }
@@ -723,7 +723,7 @@ onUnmounted(() => clearKeywordTimer())
   padding: 12px 14px;
   border: 1px solid var(--app-border);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--app-surface);
   text-align: left;
   font: inherit;
   cursor: pointer;
@@ -731,7 +731,7 @@ onUnmounted(() => clearKeywordTimer())
 
 .role-option strong {
   font-size: 14px;
-  color: #1f2937;
+  color: var(--app-text);
 }
 
 .role-option span {
@@ -741,12 +741,12 @@ onUnmounted(() => clearKeywordTimer())
 }
 
 .role-option.active {
-  border-color: #142b5d;
-  background: #f6f9fe;
+  border-color: var(--app-primary);
+  background: var(--app-surface-tint);
 }
 
 .role-option.active strong {
-  color: #142b5d;
+  color: var(--app-primary);
 }
 
 .role-option:disabled {

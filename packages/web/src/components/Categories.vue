@@ -259,9 +259,9 @@ onMounted(() => loadCategories())
   gap: 12px;
   padding: 0 4px 10px;
   margin-bottom: 4px;
-  border-bottom: 1px solid #eef1f6;
+  border-bottom: 1px solid var(--app-divider);
   font-size: 12px;
-  color: #98a2b3;
+  color: var(--app-text-faint);
 }
 
 .skeleton-wrap {
@@ -276,7 +276,7 @@ onMounted(() => loadCategories())
 }
 
 .empty-state .el-icon {
-  color: #c0c8d6;
+  color: var(--app-text-disabled);
 }
 
 .empty-state p {
@@ -294,7 +294,7 @@ onMounted(() => loadCategories())
   justify-content: space-between;
   gap: 12px;
   padding: 12px 4px;
-  border-bottom: 1px solid #f0f3f8;
+  border-bottom: 1px solid var(--app-divider);
 }
 
 .cat-row:last-child {
@@ -302,7 +302,7 @@ onMounted(() => loadCategories())
 }
 
 .cat-row.off .cat-info strong {
-  color: #98a2b3;
+  color: var(--app-text-faint);
 }
 
 .cat-main {
@@ -314,7 +314,7 @@ onMounted(() => loadCategories())
 
 .tree-branch {
   flex-shrink: 0;
-  color: #c0c8d6;
+  color: var(--app-text-disabled);
   font-size: 13px;
   line-height: 1;
 }
@@ -336,7 +336,7 @@ onMounted(() => loadCategories())
 .cat-line strong {
   font-size: 14px;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--app-text);
 }
 
 .cat-meta {

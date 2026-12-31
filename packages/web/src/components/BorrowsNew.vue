@@ -497,7 +497,7 @@ onMounted(() => {
 }
 
 .empty-state .el-icon {
-  color: #c0c8d6;
+  color: var(--app-text-disabled);
 }
 
 .empty-state p {
@@ -519,18 +519,18 @@ onMounted(() => {
   padding: 14px;
   border: 1px solid var(--app-border);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--app-surface);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .equipment-card:hover {
-  border-color: #cfd8e8;
+  border-color: var(--app-input-border);
   box-shadow: 0 2px 10px rgba(20, 43, 93, 0.05);
 }
 
 .equipment-card.picked {
-  border-color: #b9c7e4;
-  background: #fbfcff;
+  border-color: var(--app-primary-border);
+  background: var(--app-surface-soft);
 }
 
 .equip-top {
@@ -544,15 +544,15 @@ onMounted(() => {
   font-size: 15px;
   font-weight: 600;
   line-height: 1.4;
-  color: #1f2937;
+  color: var(--app-text);
 }
 
 .equip-cat {
   flex-shrink: 0;
   padding: 1px 8px;
   border-radius: 999px;
-  background: #f4f6fa;
-  color: #667085;
+  background: var(--app-surface-muted);
+  color: var(--app-text-muted);
   font-size: 12px;
   line-height: 20px;
 }
@@ -583,7 +583,7 @@ onMounted(() => {
 
 .equip-stock strong {
   font-size: 15px;
-  color: #142b5d;
+  color: var(--app-primary);
 }
 
 .cart-stepper {
@@ -596,17 +596,17 @@ onMounted(() => {
   min-width: 20px;
   text-align: center;
   font-size: 14px;
-  color: #142b5d;
+  color: var(--app-primary);
 }
 
 .step-btn {
   width: 26px;
   height: 26px;
   padding: 0;
-  border: 1px solid #dfe5ee;
+  border: 1px solid var(--app-border-strong);
   border-radius: 8px;
-  background: #ffffff;
-  color: #344054;
+  background: var(--app-surface);
+  color: var(--app-text-secondary);
   font-size: 16px;
   line-height: 22px;
   display: inline-flex;
@@ -616,9 +616,9 @@ onMounted(() => {
 }
 
 .step-btn:hover:not(:disabled) {
-  background: #eaf0fb;
-  border-color: #b4c0d8;
-  color: #142b5d;
+  background: var(--app-primary-soft);
+  border-color: var(--app-primary-border);
+  color: var(--app-primary);
 }
 
 .step-btn:disabled {
@@ -634,7 +634,7 @@ onMounted(() => {
   max-height: calc(100vh - 48px);
   border: 1px solid var(--app-border);
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--app-surface);
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
   overflow: hidden;
 }
@@ -645,7 +645,7 @@ onMounted(() => {
   justify-content: space-between;
   gap: 10px;
   padding: 14px 16px;
-  border-bottom: 1px solid #eef1f6;
+  border-bottom: 1px solid var(--app-divider);
 }
 
 .cart-title {
@@ -657,7 +657,7 @@ onMounted(() => {
 
 .cart-title strong {
   font-size: 15px;
-  color: #101828;
+  color: var(--app-text-strong);
 }
 
 .cart-title span {
@@ -677,8 +677,8 @@ onMounted(() => {
   height: 28px;
   border: 0;
   border-radius: 8px;
-  background: #f4f6fa;
-  color: #475467;
+  background: var(--app-surface-muted);
+  color: var(--app-text-tertiary);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -699,7 +699,7 @@ onMounted(() => {
 }
 
 .cart-empty .el-icon {
-  color: #c0c8d6;
+  color: var(--app-text-disabled);
 }
 
 .cart-empty p {
@@ -711,7 +711,7 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   padding: 10px 0;
-  border-bottom: 1px solid #f0f3f8;
+  border-bottom: 1px solid var(--app-divider);
 }
 
 .cart-line:last-child {
@@ -729,7 +729,7 @@ onMounted(() => {
 .cart-line-info strong {
   font-size: 13px;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--app-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -747,7 +747,7 @@ onMounted(() => {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #98a2b3;
+  color: var(--app-text-faint);
   font-size: 17px;
   line-height: 1;
   cursor: pointer;
@@ -755,8 +755,8 @@ onMounted(() => {
 }
 
 .cart-remove:hover {
-  background: #fdecec;
-  color: #d92d20;
+  background: var(--app-danger-soft);
+  color: var(--app-danger);
 }
 
 .cart-foot {
@@ -764,8 +764,8 @@ onMounted(() => {
   flex-direction: column;
   gap: 10px;
   padding: 12px 16px 14px;
-  border-top: 1px solid #eef1f6;
-  background: #fbfcfe;
+  border-top: 1px solid var(--app-divider);
+  background: var(--app-surface-soft);
 }
 
 .cart-remark :deep(.el-textarea__inner) {
@@ -803,7 +803,7 @@ onMounted(() => {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
-  background: #ffffff;
+  background: var(--app-surface);
   border-top: 1px solid var(--app-border);
   box-shadow: 0 -4px 16px rgba(16, 24, 40, 0.08);
 }
@@ -816,7 +816,7 @@ onMounted(() => {
 
 .bar-info strong {
   font-size: 14px;
-  color: #142b5d;
+  color: var(--app-primary);
 }
 
 .bar-info span {
@@ -830,7 +830,7 @@ onMounted(() => {
   padding: 32px 28px;
   border: 1px solid var(--app-border);
   border-radius: 16px;
-  background: #ffffff;
+  background: var(--app-surface);
   text-align: center;
   box-shadow: 0 6px 24px rgba(20, 43, 93, 0.06);
 }
@@ -840,8 +840,8 @@ onMounted(() => {
   height: 64px;
   margin-bottom: 14px;
   border-radius: 50%;
-  background: #e8f7ee;
-  color: #12b76a;
+  background: var(--app-success-soft);
+  color: var(--app-success);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -851,7 +851,7 @@ onMounted(() => {
   margin: 0;
   font-size: 20px;
   font-weight: 600;
-  color: #101828;
+  color: var(--app-text-strong);
 }
 
 .result-card > p {
@@ -865,7 +865,7 @@ onMounted(() => {
   padding: 6px 14px;
   border: 1px solid var(--app-border);
   border-radius: 12px;
-  background: #fbfcfe;
+  background: var(--app-surface-soft);
   text-align: left;
 }
 
@@ -874,7 +874,7 @@ onMounted(() => {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
-  border-bottom: 1px solid #f0f3f8;
+  border-bottom: 1px solid var(--app-divider);
   font-size: 13px;
 }
 
@@ -884,7 +884,7 @@ onMounted(() => {
 }
 
 .result-row strong {
-  color: #1f2937;
+  color: var(--app-text);
   text-align: right;
   overflow-wrap: anywhere;
 }
@@ -894,13 +894,13 @@ onMounted(() => {
   justify-content: space-between;
   gap: 12px;
   padding: 9px 0 9px 12px;
-  border-bottom: 1px solid #f0f3f8;
+  border-bottom: 1px solid var(--app-divider);
   font-size: 13px;
-  color: #344054;
+  color: var(--app-text-secondary);
 }
 
 .result-item strong {
-  color: #142b5d;
+  color: var(--app-primary);
 }
 
 .result-summary > :last-child {

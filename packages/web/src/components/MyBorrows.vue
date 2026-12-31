@@ -176,7 +176,7 @@ onMounted(() => loadOrders())
 }
 
 .empty-state .el-icon {
-  color: #c0c8d6;
+  color: var(--app-text-disabled);
 }
 
 .empty-state p {
