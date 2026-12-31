@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowRight, Box, Plus, Search } from '@element-plus/icons-vue'
+import { Box, Plus, Search } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { dateStamp, downloadCsv } from '../csv'
 import { flattenCategoryTree } from '../categories'
@@ -306,7 +306,7 @@ onMounted(() => {
     <div class="page-head">
       <div>
         <h1>器材管理</h1>
-        <p>点击任意一行编辑；库存和启停可以直接在列表里调整</p>
+        <p>点击任意一行编辑，或用键盘聚焦「编辑」按钮；库存和启停可以直接在列表里调整</p>
       </div>
       <div class="head-actions">
         <el-button :loading="exporting" @click="exportCsv">导出 CSV</el-button>
@@ -375,8 +375,11 @@ onMounted(() => {
               </span>
             </template>
           </el-table-column>
-          <el-table-column width="48" align="right">
-            <template #default><el-icon class="row-arrow"><ArrowRight /></el-icon></template>
+          <el-table-column width="76" align="right">
+            <template #default="{ row }">
+              <el-button link type="primary" size="small" :aria-label="`编辑 ${row.name}`"
+                @click.stop="openEdit(row)">编辑</el-button>
+            </template>
           </el-table-column>
           <template #empty>
             <div class="empty-state">
@@ -391,7 +394,9 @@ onMounted(() => {
             <el-icon :size="32"><Box /></el-icon>
             <p>{{ hasFilter ? '没有符合条件的器材' : '还没有器材，点右上角新增第一件吧' }}</p>
           </div>
-          <div v-for="item in items" :key="item.id" class="m-card" @click="openEdit(item)">
+          <div v-for="item in items" :key="item.id" class="m-card" role="button" tabindex="0"
+            :aria-label="`编辑 ${item.name}`" @click="openEdit(item)"
+            @keydown.enter.self="openEdit(item)" @keydown.space.self.prevent="openEdit(item)">
             <div class="m-card-top">
               <div class="m-card-title">
                 <strong>{{ item.name }}</strong>
@@ -632,10 +637,6 @@ onMounted(() => {
   display: inline-flex;
 }
 
-.row-arrow {
-  color: #c0c8d6;
-}
-
 .skeleton-wrap {
   padding: 8px 0;
 }
@@ -666,6 +667,11 @@ onMounted(() => {
   border-radius: 12px;
   background: #ffffff;
   cursor: pointer;
+}
+
+.m-card:focus-visible {
+  outline: 2px solid #142b5d;
+  outline-offset: 2px;
 }
 
 .m-card-top {

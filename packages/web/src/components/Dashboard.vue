@@ -39,7 +39,7 @@ const stats = computed(() => {
       ? `已逾期 ${visibleCounts.value.overdue}`
       : visibleCounts.value.borrowed > 0 ? `借出中 ${visibleCounts.value.borrowed}` : ''
   const list = [
-    { key: 'equipment', label: '器材数量', value: equipmentTotal.value, icon: Monitor, hint: '' },
+    { key: 'equipment', label: '启用器材', value: equipmentTotal.value, icon: Monitor, hint: '' },
     { key: 'orders', label: '借用订单', value: visibleCounts.value.all, icon: Tickets, hint },
   ]
   if (isAdmin.value) list.push({ key: 'users', label: '用户数量', value: userTotal.value, icon: User, hint: '' })
@@ -118,14 +118,14 @@ async function loadSummary(silent = false) {
     const approvals = isAdmin.value
       ? api.get<ApiResponse<{ counts: OrderCounts }>>('/borrows/orders', { params: { page: 1, pageSize: 1 } })
       : null
-    const [equipments, ownOrders, categories, approvalResult, userResult] = await Promise.all([
-      api.get<ApiResponse<PageData<unknown>>>('/equipments', { params: { pageSize: 1 } }),
+    const [equipmentSummary, ownOrders, categories, approvalResult, userResult] = await Promise.all([
+      api.get<ApiResponse<{ total: number; disabled: number }>>('/equipments/summary'),
       api.get<ApiResponse<{ counts: OrderCounts }>>('/borrows/orders', { params: { mine: 1, page: 1, pageSize: 1 } }),
       api.get<ApiResponse<unknown[]>>('/categories'),
       approvals,
       users,
     ])
-    equipmentTotal.value = equipments.data.data.total
+    equipmentTotal.value = Math.max(equipmentSummary.data.data.total - equipmentSummary.data.data.disabled, 0)
     ownCounts.value = ownOrders.data.data.counts
     approvalCounts.value = approvalResult ? approvalResult.data.data.counts : { ...EMPTY_COUNTS }
     categoryTotal.value = categories.data.data.length
