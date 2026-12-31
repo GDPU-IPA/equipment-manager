@@ -13,8 +13,9 @@ import {
   User,
 } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
+import { formatDateValue } from '../date-range'
 import { currentUser } from '../session'
-import type { OrderCounts } from '../order'
+import type { OrderCounts, OrderListData, OrderSummary } from '../order'
 
 const EMPTY_COUNTS: OrderCounts = { all: 0, pending: 0, borrowed: 0, returned: 0, cancelled: 0, overdue: 0 }
 
@@ -26,6 +27,20 @@ const ownCounts = ref<OrderCounts>({ ...EMPTY_COUNTS })
 const approvalCounts = ref<OrderCounts>({ ...EMPTY_COUNTS })
 const loading = ref(false)
 const error = ref('')
+const monthlyLoading = ref(false)
+const monthlyLoaded = ref(false)
+const monthlyError = ref('')
+const monthly = ref({
+  submissions: 0,
+  borrowQty: 0,
+  topItems: [] as Array<{ item_id: number; name: string; qty: number }>,
+})
+const monthRange = (() => {
+  const today = new Date()
+  const start = new Date(today.getFullYear(), today.getMonth(), 1)
+  return { start: formatDateValue(start), end: formatDateValue(today) }
+})()
+const monthRangeLabel = `${monthRange.start} 至 ${monthRange.end}`
 
 const isAdmin = computed(() => currentUser.value?.role === 'admin')
 const visibleCounts = computed(() => isAdmin.value ? approvalCounts.value : ownCounts.value)
@@ -108,6 +123,62 @@ const quickLinks = computed(() => {
   return links
 })
 
+async function loadMonthly() {
+  monthlyLoading.value = true
+  monthlyError.value = ''
+  try {
+    const orders: OrderSummary[] = []
+    let expected = 0
+    let page = 1
+    while (true) {
+      const { data } = await api.get<ApiResponse<OrderListData>>('/borrows/orders', {
+        params: {
+          page,
+          pageSize: 50,
+          scope: 'all',
+          start: monthRange.start,
+          end: monthRange.end,
+          ...(isAdmin.value ? {} : { mine: '1' }),
+        },
+      })
+      const result = data.data
+      expected = result.total
+      orders.push(...result.list)
+      if (orders.length >= result.total || result.list.length === 0 || page >= 200) break
+      page += 1
+    }
+    const active = orders.filter(order => order.status !== 4)
+    const approved = active.filter(order => order.status === 1 || order.status === 2 || order.status === 3)
+    const totals = new Map<number, { item_id: number; name: string; qty: number }>()
+    let borrowQty = 0
+    for (const order of approved) {
+      for (const line of order.items) {
+        borrowQty += line.borrow_qty
+        const current = totals.get(line.item_id)
+        if (current) current.qty += line.borrow_qty
+        else totals.set(line.item_id, { item_id: line.item_id, name: line.item_name, qty: line.borrow_qty })
+      }
+    }
+    const topItems = [...totals.values()]
+      .sort((a, b) => b.qty - a.qty || a.item_id - b.item_id)
+      .slice(0, 5)
+    monthly.value = { submissions: active.length, borrowQty, topItems }
+    monthlyLoaded.value = true
+    if (orders.length < expected) monthlyError.value = '本月订单较多，仅统计了前 10000 条'
+  } catch (reason) {
+    monthlyError.value = '本月概览暂时无法加载，请稍后刷新重试'
+    monthlyLoaded.value = false
+    void reason
+  } finally {
+    monthlyLoading.value = false
+  }
+}
+
+function topPercent(qty: number) {
+  const max = monthly.value.topItems[0]?.qty || 1
+  return Math.max(8, Math.round((qty / max) * 100))
+}
+
 async function loadSummary(silent = false) {
   if (!silent) loading.value = true
   error.value = ''
@@ -130,6 +201,7 @@ async function loadSummary(silent = false) {
     approvalCounts.value = approvalResult ? approvalResult.data.data.counts : { ...EMPTY_COUNTS }
     categoryTotal.value = categories.data.data.length
     userTotal.value = userResult ? userResult.data.data.total : 0
+    void loadMonthly()
   } catch (reason) {
     if (!silent) error.value = errorMessage(reason)
     else ElMessage.error(errorMessage(reason))
@@ -174,6 +246,40 @@ onMounted(() => loadSummary())
         </div>
       </div>
     </div>
+
+    <el-card shadow="never" class="monthly-card">
+      <template #header>
+        <div class="monthly-head">
+          <strong>本月概览</strong>
+          <span>{{ monthRangeLabel }} · {{ isAdmin ? '全部成员' : '仅统计我的订单' }}</span>
+        </div>
+      </template>
+      <div v-if="monthlyError && !monthlyLoaded" class="monthly-empty">{{ monthlyError }}</div>
+      <div v-else-if="monthlyLoading && !monthlyLoaded" class="monthly-empty">正在加载本月数据…</div>
+      <template v-else>
+        <div class="monthly-numbers">
+          <div class="monthly-num">
+            <span>本月申请</span>
+            <strong>{{ monthly.submissions }}</strong><em>单</em>
+          </div>
+          <div class="monthly-num">
+            <span>本月借用</span>
+            <strong>{{ monthly.borrowQty }}</strong><em>件</em>
+          </div>
+        </div>
+        <div v-if="monthly.topItems.length" class="top-list">
+          <p class="top-title">热门器材 Top {{ monthly.topItems.length }}</p>
+          <div v-for="(row, index) in monthly.topItems" :key="row.item_id" class="top-row">
+            <span class="top-rank">{{ index + 1 }}</span>
+            <span class="top-name" :title="row.name">{{ row.name }}</span>
+            <div class="top-bar"><span :style="{ width: `${topPercent(row.qty)}%` }"></span></div>
+            <span class="top-qty">{{ row.qty }} 件</span>
+          </div>
+        </div>
+        <div v-else class="monthly-empty">本月还没有已通过的借用记录</div>
+        <p v-if="monthlyLoaded && monthlyError" class="monthly-empty">{{ monthlyError }}</p>
+      </template>
+    </el-card>
 
     <el-card shadow="never">
       <template #header><strong>快捷入口</strong></template>
@@ -279,6 +385,119 @@ onMounted(() => loadSummary())
   color: #b54708;
 }
 
+.monthly-card {
+  margin-bottom: 16px;
+}
+
+.monthly-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.monthly-head span {
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.monthly-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.monthly-num {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: #f8faff;
+}
+
+.monthly-num span {
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.monthly-num strong {
+  font-size: 22px;
+  font-weight: 600;
+  color: #101828;
+}
+
+.monthly-num em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--app-muted);
+}
+
+.top-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #344054;
+}
+
+.top-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 13px;
+}
+
+.top-rank {
+  width: 18px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #667085;
+  flex-shrink: 0;
+}
+
+.top-name {
+  width: 180px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #1f2937;
+}
+
+.top-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: #eef2f8;
+  overflow: hidden;
+}
+
+.top-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #142b5d;
+}
+
+.top-qty {
+  width: 52px;
+  flex-shrink: 0;
+  text-align: right;
+  font-size: 12px;
+  color: #475467;
+}
+
+.monthly-empty {
+  font-size: 13px;
+  color: var(--app-muted);
+  padding: 6px 0;
+}
+
 .quick-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
@@ -379,6 +598,10 @@ onMounted(() => loadSummary())
 
   .quick-grid {
     grid-template-columns: 1fr;
+  }
+
+  .top-name {
+    width: 110px;
   }
 }
 </style>
