@@ -54,8 +54,7 @@ function pick(key: string) {
         :class="{ active: activeQuick === item.key }" @click="pick(item.key)">{{ item.label }}</button>
     </div>
     <el-date-picker v-model="value" type="daterange" value-format="YYYY-MM-DD" unlink-panels
-      range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期"
-      size="small" class="time-picker" />
+      range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" class="time-picker" />
   </div>
 </template>
 
@@ -75,21 +74,23 @@ function pick(key: string) {
 
 .field-switch {
   display: inline-flex;
+  height: 32px;
+  box-sizing: border-box;
   padding: 2px;
-  border: 1px solid var(--app-border-strong);
+  border: 1px solid var(--app-border);
   border-radius: 8px;
   background: var(--app-surface-muted);
 }
 
 .field-option {
-  height: 24px;
-  padding: 0 10px;
+  height: 26px;
+  padding: 0 12px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--app-text-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
@@ -108,30 +109,31 @@ function pick(key: string) {
 .quick-ranges {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 2px;
 }
 
 .time-chip {
-  height: 26px;
+  height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--app-border-strong);
-  border-radius: 999px;
-  background: var(--app-surface);
-  color: var(--app-text-tertiary);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-text-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .time-chip:hover {
-  border-color: var(--app-primary-border);
-  color: var(--app-primary);
+  background: var(--app-surface-muted);
+  color: var(--app-text-secondary);
 }
 
 .time-chip.active {
-  border-color: var(--app-primary-fill);
-  background: var(--app-primary-fill);
-  color: var(--app-on-primary);
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
+  font-weight: 600;
 }
 
 .time-picker {
