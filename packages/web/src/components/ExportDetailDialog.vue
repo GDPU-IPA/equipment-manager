@@ -13,6 +13,7 @@ import {
 } from '../export'
 import { SCOPES, type OrderListData, type OrderSummary, type Scope } from '../order'
 import DateRangeFilter from './DateRangeFilter.vue'
+import KeywordFilter from './KeywordFilter.vue'
 
 type ExportKind = 'detail' | 'returns'
 
@@ -26,6 +27,7 @@ const open = computed({
 
 const content = ref<ExportKind>('detail')
 const range = ref<DateRangeValue>(null)
+const keyword = ref('')
 const exporting = ref(false)
 const dialogError = ref('')
 
@@ -39,6 +41,7 @@ watch(() => props.modelValue, (isOpen) => {
   if (isOpen) {
     content.value = 'detail'
     range.value = null
+    keyword.value = ''
     dialogError.value = ''
   }
 })
@@ -58,6 +61,7 @@ async function exportData() {
   try {
     const selected = range.value && range.value.length === 2 ? range.value : null
     const rangeParams = selected ? { start: selected[0], end: selected[1] } : {}
+    const searchParams = keyword.value.trim() ? { q: keyword.value.trim() } : {}
     const suffix = selected ? `${selected[0]}-${selected[1]}` : dateStamp()
     if (content.value === 'detail') {
       const scope = props.scopeChosen ? props.scope : 'all'
@@ -67,7 +71,7 @@ async function exportData() {
       const pageSize = 50
       while (true) {
         const { data } = await api.get<ApiResponse<OrderListData>>('/borrows/orders', {
-          params: { page, pageSize, scope, ...rangeParams },
+          params: { page, pageSize, scope, ...rangeParams, ...searchParams },
         })
         const result = data.data
         expectedTotal = result.total
@@ -93,7 +97,7 @@ async function exportData() {
       const pageSize = 100
       while (true) {
         const { data } = await api.get<ApiResponse<{ list: ReturnRecordItem[]; total: number }>>('/return-records', {
-          params: { page, pageSize, ...rangeParams },
+          params: { page, pageSize, ...rangeParams, ...searchParams },
         })
         const result = data.data
         expectedTotal = result.total
@@ -139,6 +143,7 @@ async function exportData() {
           : '每行导出一条归还流水，包含订单、借用人、器材、归还数量、状况与作废信息；时间按归还时间筛选。' }}
       </p>
       <DateRangeFilter v-model="range" :label="content === 'detail' ? '提交时间' : '归还时间'" />
+      <KeywordFilter v-model="keyword" :label="content === 'detail' ? '订单搜索' : '流水搜索'" />
       <p class="export-scope">导出范围：{{ scopeLabel }}</p>
       <el-alert v-if="dialogError" :title="dialogError" type="error" show-icon :closable="false" />
     </div>

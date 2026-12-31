@@ -5,12 +5,12 @@ import { prisma } from '../db.js';
 import { requireAdmin } from '../auth/require-auth.js';
 import type { AuthenticatedRequest } from '../auth/require-auth.js';
 import { BorrowOperationError, refreshOrderState, sendBorrowError } from './borrow-state.js';
-import { parseDateRange, parseId, parsePagination, profileName } from './http.js';
+import { INT4_MAX, escapeLike, parseDateRange, parseId, parsePagination, profileName } from './http.js';
 import { lockBorrowOrder, lockItem } from '../locks.js';
 
 const router: Router = Router();
 
-// GET /api/return-records?page=1&pageSize=50&start=2026-12-01&end=2026-12-27
+// GET /api/return-records?page=1&pageSize=50&start=2026-12-01&end=2026-12-27&q=关键字
 router.get('/', requireAdmin, async (req: Request, res: Response) => {
   const { page, pageSize } = parsePagination(req.query, 50, 100);
   const range = parseDateRange(req.query);
@@ -18,14 +18,35 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
     res.status(400).json({ code: 400, msg: range.error, data: null });
     return;
   }
-  const where: PrismaTypes.ReturnRecordWhereInput = range.start || range.end
-    ? {
-        return_at: {
-          ...(range.start ? { gte: range.start } : {}),
-          ...(range.end ? { lte: range.end } : {}),
-        },
-      }
-    : {};
+  const query = (typeof req.query.q === 'string' ? req.query.q.trim() : '').slice(0, 50);
+  let searchWhere: PrismaTypes.ReturnRecordWhereInput = {};
+  if (query) {
+    const like = `%${escapeLike(query)}%`;
+    const orderId = /^\d+$/.test(query) ? Number(query) : 0;
+    const matched = await prisma.$queryRaw<Array<{ id: number }>>`
+      SELECT r.id
+      FROM return_record r
+      JOIN borrow_order o ON o.id = r.order_id
+      JOIN sys_user u ON u.id = o.user_id
+      JOIN item i ON i.id = r.item_id
+      WHERE o.id = ${orderId > 0 && orderId <= INT4_MAX ? orderId : -1}
+         OR u.username ILIKE ${like}
+         OR COALESCE(u.profile->>'name', '') ILIKE ${like}
+         OR i.name ILIKE ${like}
+    `;
+    searchWhere = { id: { in: matched.map((row) => Number(row.id)) } };
+  }
+  const where: PrismaTypes.ReturnRecordWhereInput = {
+    ...(range.start || range.end
+      ? {
+          return_at: {
+            ...(range.start ? { gte: range.start } : {}),
+            ...(range.end ? { lte: range.end } : {}),
+          },
+        }
+      : {}),
+    ...searchWhere,
+  };
   const [total, records] = await prisma.$transaction([
     prisma.returnRecord.count({ where }),
     prisma.returnRecord.findMany({
