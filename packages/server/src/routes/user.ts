@@ -8,7 +8,7 @@ import type { AuthenticatedRequest } from '../auth/require-auth.js';
 import { hashPassword, isStrongPassword, verifyPassword } from '../auth/password.js';
 import { signToken } from '../auth/token.js';
 import { WindowLimiter } from '../rate-limit.js';
-import { clientIp, parseId, parsePagination } from './http.js';
+import { clientIp, escapeLike, parseId, parsePagination } from './http.js';
 
 const router: Router = Router();
 
@@ -361,6 +361,16 @@ router.get('/', requireAdmin, async (req: Request, res: Response) => {
     ...(role ? { role } : {}),
     ...(status !== undefined ? { status } : {}),
   };
+  const query = (typeof req.query.q === 'string' ? req.query.q.trim() : '').slice(0, 50);
+  if (query) {
+    const like = `%${escapeLike(query)}%`;
+    const matched = await prisma.$queryRaw<Array<{ id: number }>>`
+      SELECT id FROM sys_user
+      WHERE username ILIKE ${like}
+         OR COALESCE(profile->>'name', '') ILIKE ${like}
+    `;
+    where.id = { in: matched.map((row) => Number(row.id)) };
+  }
 
   const [total, list] = await prisma.$transaction([
     prisma.user.count({ where }),

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { User as UserIcon } from '@element-plus/icons-vue'
+import { Search, User as UserIcon } from '@element-plus/icons-vue'
 import { api, errorMessage, type ApiResponse, type PageData } from '../api'
 import { exportCategoriesCsv, exportEquipmentsCsv, exportUsersCsv } from '../base-export'
 import { isStrongPassword, passwordRule } from '../password'
@@ -35,6 +35,7 @@ const manageTabs: Array<{ key: ManagementTab; label: string }> = [
 const users = ref<UserRecord[]>([])
 const role = ref<RoleTab>('user')
 const statusFilter = ref<number>()
+const keyword = ref('')
 const page = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
@@ -80,6 +81,7 @@ async function loadUsers(silent = false) {
         pageSize: pageSize.value,
         role: role.value,
         status: statusFilter.value,
+        q: keyword.value.trim() || undefined,
       },
     })
     if (req !== usersReq) return
@@ -101,10 +103,18 @@ async function loadUsers(silent = false) {
   }
 }
 
+let keywordTimer: number | undefined
+
+function clearKeywordTimer() {
+  window.clearTimeout(keywordTimer)
+  keywordTimer = undefined
+}
+
 function selectRole(next: RoleTab) {
   if (role.value === next) return
   role.value = next
   page.value = 1
+  clearKeywordTimer()
   loadUsers()
 }
 
@@ -112,11 +122,13 @@ function selectStatus(value: number | undefined) {
   if (statusFilter.value === value) return
   statusFilter.value = value
   page.value = 1
+  clearKeywordTimer()
   loadUsers()
 }
 
 function handleSizeChange() {
   page.value = 1
+  clearKeywordTimer()
   loadUsers()
 }
 
@@ -300,6 +312,15 @@ async function runBaseExport(kind: BaseExportKind) {
     exportingBase.value = ''
   }
 }
+watch(keyword, () => {
+  window.clearTimeout(keywordTimer)
+  keywordTimer = window.setTimeout(() => {
+    keywordTimer = undefined
+    page.value = 1
+    void loadUsers()
+  }, 300)
+})
+onUnmounted(() => clearKeywordTimer())
 </script>
 
 <template>
@@ -332,6 +353,9 @@ async function runBaseExport(kind: BaseExportKind) {
           <button v-for="option in statusOptions" :key="String(option.value)" type="button" class="chip"
             :class="{ active: statusFilter === option.value }" @click="selectStatus(option.value)">{{ option.label }}</button>
         </div>
+        <el-input v-model="keyword" clearable size="small" placeholder="搜索学号 / 姓名" class="user-search">
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
         <span class="toolbar-spacer"></span>
         <span class="toolbar-count">共 {{ total }} 人</span>
       </div>
@@ -344,7 +368,7 @@ async function runBaseExport(kind: BaseExportKind) {
       <template v-else>
         <div v-if="!users.length" class="empty-state">
           <el-icon :size="32"><UserIcon /></el-icon>
-          <p>{{ statusFilter !== undefined ? '没有符合条件的用户' : '这里还没有用户' }}</p>
+          <p>{{ keyword.trim() || statusFilter !== undefined ? '没有符合条件的用户' : '这里还没有用户' }}</p>
         </div>
         <div v-else v-loading="loading" class="user-list">
           <div v-for="user in users" :key="user.id" class="user-row" :class="{ off: user.status !== 1 }">
@@ -466,6 +490,10 @@ async function runBaseExport(kind: BaseExportKind) {
   align-items: center;
   gap: 10px;
   margin-bottom: 14px;
+}
+
+.user-search {
+  width: 210px;
 }
 
 .skeleton-wrap {
